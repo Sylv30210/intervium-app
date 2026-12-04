@@ -77,6 +77,18 @@ test("le planning charge sa période séparément de la page de rapports affich�
     assert.match(interventions, /i\.creation_type <> 'RAPPORT_DIRECT'/);
 });
 
+test("une intervention similaire reprend seulement les données de préparation", async () => {
+    const app = await readFile(new URL("../../Frontend/app.js", import.meta.url), "utf8");
+    assert.match(app, /async function openNewIntervention\(source = null\)/);
+    assert.match(app, /Créer une intervention similaire/);
+    assert.match(app, /source\?\.adresse_chantier/);
+    assert.match(app, /source\?\.travaux_demandes/);
+    assert.match(app, /field\("Date prévue", "date_intervention", "date", true\)/);
+    assert.match(app, /name="statut" value="PLANIFIEE"/);
+    assert.match(app, /Les dates, le statut, le numéro, les photos, signatures et données d’exécution ne sont pas repris/);
+    assert.match(app, /Les champs du rapport restent vides pour cette nouvelle intervention/);
+});
+
 test("le sélecteur de photos de rapport laisse le choix entre caméra et photothèque", async () => {
     const app = await readFile(new URL("../../Frontend/app.js", import.meta.url), "utf8");
     assert.match(app, /id: "photo-file"[\s\S]*multiple: true/);

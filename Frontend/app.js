@@ -2367,15 +2367,20 @@ async function loadCreationOptions() {
     }
 }
 
-async function openNewIntervention() {
+async function openNewIntervention(source = null) {
     await loadCreationOptions();
     if (!creationClients.length) return toast("Aucun client disponible. Contactez un administrateur.", true);
+    const isSimilarIntervention = Boolean(source);
+    const sourceClient = source && creationClients.some((client) => String(client.id) === String(source.client_id)) ? source.client_id : null;
+    const sourceEquipment = source && creationEquipements.some((equipment) => String(equipment.id) === String(source.equipement_id) && String(equipment.client_id) === String(sourceClient)) ? source.equipement_id : null;
+    const sourceTemplate = source && reportTemplates.some((template) => template.actif && String(template.id) === String(source.modele_rapport_id)) ? source.modele_rapport_id : null;
     const technicianField = currentUser.role === "ADMIN"
-        ? `<div class="field"><label>Technicien assigné</label><select name="technicien_id">${technicianOptions()}</select></div>`
+        ? `<div class="field"><label>Technicien assigné</label><select name="technicien_id">${technicianOptions(source?.technicien_id)}</select></div>`
         : `<div class="field"><label>Technicien</label><input value="${escapeHtml(currentUser.nom)}" disabled></div>`;
     const scheduleFields = `<div class="grid2">${field("Date prévue", "date_intervention", "date", true)}${field("Heure", "heure", "time")}</div>`;
-    const siteAddressField = `<div class="field"><label>Adresse du chantier</label><input id="new-site-address" name="adresse_chantier" autocomplete="street-address"><label class="setting-check"><input id="copy-client-address" type="checkbox"> Reprendre l’adresse du client</label></div>`;
-    modal("Planifier une intervention", `<form id="intervention-form"><input type="hidden" name="creation_type" value="PLANIFIEE"><input type="hidden" name="statut" value="PLANIFIEE"><div class="grid2"><div class="field"><label>Client</label><select id="new-client" name="client_id" required><option value="">Sélectionner un client</option>${creationClientOptions()}</select></div>${technicianField}</div><div class="field"><label>Matériel concerné</label><select id="new-equipment" name="equipement_id" disabled><option value="">Sélectionner d’abord un client</option></select></div>${field("Objet de l’intervention", "titre", "text", true)}${siteAddressField}<div class="field"><label>Description</label><textarea name="description"></textarea></div>${scheduleFields}<div class="field"><label>Modèle de rapport</label><select id="new-report-template" name="modele_rapport_id"><option value="">Rapport libre</option>${reportTemplates.filter((template) => template.actif).map((template) => `<option value="${template.id}">${escapeHtml(template.nom)}</option>`).join("")}</select></div><div id="new-report-fields"></div><button class="primary wide">Planifier l’intervention</button></form>`);
+    const siteAddressField = `<div class="field"><label>Adresse du chantier</label><input id="new-site-address" name="adresse_chantier" autocomplete="street-address" value="${escapeHtml(source?.adresse_chantier || "")}"><label class="setting-check"><input id="copy-client-address" type="checkbox"> Reprendre l’adresse du client</label></div>`;
+    const sourceNotice = isSimilarIntervention ? `<p class="muted">Nouvelle intervention basée sur <strong>${escapeHtml(source.numero_rapport || source.titre)}</strong>. Les dates, le statut, le numéro, les photos, signatures et données d’exécution ne sont pas repris.</p>` : "";
+    modal(isSimilarIntervention ? "Créer une intervention similaire" : "Planifier une intervention", `<form id="intervention-form"><input type="hidden" name="creation_type" value="PLANIFIEE"><input type="hidden" name="statut" value="PLANIFIEE">${sourceNotice}<div class="grid2"><div class="field"><label>Client</label><select id="new-client" name="client_id" required><option value="">Sélectionner un client</option>${creationClientOptions(creationClients, sourceClient)}</select></div>${technicianField}</div><div class="field"><label>Matériel concerné</label><select id="new-equipment" name="equipement_id" ${sourceClient ? "" : "disabled"}><option value="">Aucun matériel / sélectionner</option>${sourceClient ? creationEquipmentOptions(sourceClient, sourceEquipment) : ""}</select></div>${field("Objet de l’intervention", "titre", "text", true, source?.titre || "")}${siteAddressField}<div class="field"><label>Description</label><textarea name="description">${escapeHtml(source?.description || "")}</textarea></div><div class="field"><label>Travaux demandés</label><textarea name="travaux_demandes">${escapeHtml(source?.travaux_demandes || "")}</textarea></div>${scheduleFields}<div class="field"><label>Modèle de rapport</label><select id="new-report-template" name="modele_rapport_id"><option value="">Rapport libre</option>${reportTemplates.filter((template) => template.actif).map((template) => `<option value="${template.id}" ${String(template.id) === String(sourceTemplate) ? "selected" : ""}>${escapeHtml(template.nom)}</option>`).join("")}</select><p class="field-help">Les champs du rapport restent vides pour cette nouvelle intervention.</p></div><div id="new-report-fields"></div><button class="primary wide">Planifier l’intervention</button></form>`);
     document.getElementById("new-client").addEventListener("change", (event) => {
         const equipmentSelect = document.getElementById("new-equipment");
         equipmentSelect.innerHTML = `<option value="">Aucun matériel / sélectionner</option>${creationEquipmentOptions(event.target.value)}`;
@@ -2641,6 +2646,7 @@ async function openIntervention(id) {
         : "";
     modal("Rapport d’intervention", `<form id="edit-intervention-form" data-intervention-id="${item.id}">
       <p><strong>${escapeHtml(item.titre)}</strong><br><span class="muted">${escapeHtml(item.client_nom)} · ${formatDate(item.date_intervention)}</span></p>
+      <button class="secondary wide" id="create-similar-intervention" type="button">${icon("plus")} Créer une intervention similaire</button>
       ${adminFields}
       ${currentUser.role === "ADMIN" ? "" : siteAddressField}
       <input type="hidden" name="statut" value="${escapeHtml(item.statut || "TERMINEE")}">
@@ -2651,6 +2657,7 @@ async function openIntervention(id) {
     ${mediaGallery(item, true)}${pdfButton(item, true)}${emailButton(item)}`);
 
     bindReportFieldActions(document.getElementById("edit-intervention-form"));
+    document.getElementById("create-similar-intervention")?.addEventListener("click", () => openNewIntervention(item));
     setupReportSignatureCanvases(id, document.getElementById("edit-intervention-form"));
     restoreReportDraft(item, document.getElementById("edit-intervention-form"));
     bindReportAutosave(item, document.getElementById("edit-intervention-form"));
