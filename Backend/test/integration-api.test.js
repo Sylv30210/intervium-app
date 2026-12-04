@@ -75,7 +75,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
     assert.ok(planning.body.items.some((item) => item.id === laterReport.id));
     const notifications = await agent.get("/api/notifications").expect(200);
     assert.equal(notifications.body.items[0].type, "INTERVENTION_SOON");
-    assert.equal(notifications.body.pagination.total, 1);
+    assert.equal(notifications.body.pagination.total, laterReports.length + 1);
     const photoBuffer = await sharp({
         create: { width: 8, height: 12, channels: 3, background: "#2563eb" },
     }).png().toBuffer();
