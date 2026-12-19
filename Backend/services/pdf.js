@@ -5,6 +5,7 @@ import PDFDocument from "pdfkit";
 import sharp from "sharp";
 import emojiParserPackage from "twemoji-parser";
 import { UPLOADS_DIRECTORY } from "../config/cloud.js";
+import { emailTemplateVariables, renderEmailTemplate } from "./email-template.js";
 
 const BLUE = "#1d4ed8";
 const DARK = "#172554";
@@ -160,6 +161,10 @@ export function interventionPdfFilename(intervention) {
         .replace(/[^a-zA-Z0-9_-]+/g, "-")
         .replace(/^-+|-+$/g, "") || "intervention";
     return `rapport-${identifier}.pdf`;
+}
+
+export function renderPdfFooterText(template, intervention, equipment = null) {
+    return renderEmailTemplate(template, emailTemplateVariables(intervention, equipment));
 }
 
 function reportBranding(intervention) {
@@ -693,7 +698,8 @@ export async function generateInterventionPdf({ intervention, equipments, photos
             doc.switchToPage(index);
             const originalBottomMargin = doc.page.margins.bottom;
             doc.page.margins.bottom = 0;
-            const footerParts = [pdfConfig.footerText || branding.footerText || branding.displayName];
+            const footerTemplate = pdfConfig.footerText || branding.footerText || branding.displayName;
+            const footerParts = [renderPdfFooterText(footerTemplate, intervention, equipments[0] || null)];
             if (branding.showIntervium) footerParts.push("Généré avec Intervium");
             doc.font("Helvetica").fontSize(8).fillColor(GRAY)
                 .text(footerParts.join(" - "), 48, doc.page.height - 35, { width: 360, lineBreak: false, ellipsis: true });
