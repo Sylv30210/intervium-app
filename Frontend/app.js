@@ -411,7 +411,7 @@ function renderMain(view = "dashboard") {
     const sessionRole = currentUser.role === "ADMIN" ? "Admin" : currentUser.role === "TECHNICIEN" ? "Technicien" : "Client";
     app.innerHTML = `<div class="shell">
       <aside class="sidebar"><div>${logoLockup()}<div class="muted">${escapeHtml(currentEntreprise?.nom || "")}</div></div>
-        <nav class="nav">${navButton("dashboard", "Tableau de bord", view, "home")}${navButton("interventions", "Rapports", view, "interventions")}${currentUser.role === "CLIENT" ? "" : `${navButton("planning", "Planning", view, "calendar")}${navButton("clients", "Clients", view, "clients")}${navButton("equipements", "Matériels", view, "equipment")}${navButton("modeles", "Modèles de rapport", view, "template")}`}${currentUser.role === "ADMIN" ? navButton("equipe", "Équipe", view, "team") : ""}</nav>
+        <nav class="nav">${navButton("dashboard", "Tableau de bord", view, "home")}${navButton("interventions", "Rapports", view, "interventions")}${currentUser.role === "CLIENT" ? "" : `${navButton("planning", "Planning", view, "calendar")}${navButton("clients", "Clients", view, "clients")}${navButton("equipements", "Matériels", view, "equipment")}${navButton("modeles", "Modèles de rapport", view, "template")}`}${currentUser.role === "ADMIN" ? `${navButton("equipe", "Équipe", view, "team")}${navButton("activity", "Historique", view, "history")}` : ""}</nav>
         <div class="profile"><strong>${escapeHtml(currentUser.nom)}</strong><br>${escapeHtml(currentUser.role)}<div class="profile-actions"><button class="icon-button install-button" data-install-app hidden>${icon("download")} Installer Intervium</button><button id="desktop-settings" class="icon-button">${icon("settings")} Paramètres</button><button id="desktop-logout" class="secondary">${icon("logout")} Déconnexion</button></div></div>
       </aside>
       <header class="mobile-header">${logoLockup("compact mobile-brand")}<div class="mobile-session" aria-label="Session connectée"><strong>${escapeHtml(currentUser.nom)}</strong><span>${escapeHtml(sessionCompany)} · ${escapeHtml(sessionRole)}</span></div><div class="mobile-user"><button id="mobile-settings" class="mobile-settings icon-only" aria-label="Ouvrir les paramètres" title="Paramètres">${icon("settings")}</button><button id="mobile-logout" class="mobile-logout icon-only" aria-label="Se déconnecter" title="Déconnexion">${icon("logout")}</button></div></header>
@@ -446,14 +446,14 @@ function mobileNavButton(view, iconName, label, active) { return `<button data-v
 
 function mobileNavigationItems() {
     const items = [
-        { view: "dashboard", icon: "home", label: "Accueil" },
-        { view: "interventions", icon: "interventions", label: currentUser.role === "CLIENT" ? "Rapports" : "Missions" },
+        { view: "dashboard", icon: "home", label: "Tableau de bord" },
+        { view: "interventions", icon: "interventions", label: "Rapports" },
     ];
     if (currentUser.role !== "CLIENT") items.push(
         { view: "planning", icon: "calendar", label: "Planning" },
         { view: "clients", icon: "clients", label: "Clients" },
         { view: "equipements", icon: "equipment", label: "Matériels" },
-        { view: "modeles", icon: "template", label: "Modèles" },
+        { view: "modeles", icon: "template", label: "Modèles de rapport" },
     );
     if (currentUser.role === "ADMIN") items.push(
         { view: "equipe", icon: "team", label: "Équipe" },

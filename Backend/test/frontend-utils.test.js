@@ -182,6 +182,16 @@ test("les modèles d’e-mails remplacent les variables et neutralisent les vale
     assert.equal(renderEmailTemplate("Test {adresse} {inconnue}", { ...variables, adresse: "" }), "Test");
 });
 
+test("la navigation harmonise les libellés et expose l’historique sur ordinateur", async () => {
+    const app = await readFile(new URL("../../Frontend/app.js", import.meta.url), "utf8");
+    const routes = await readFile(new URL("../../Frontend/navigation/routes.js", import.meta.url), "utf8");
+    assert.match(app, /label: "Tableau de bord"/);
+    assert.match(app, /label: "Rapports"/);
+    assert.match(app, /label: "Modèles de rapport"/);
+    assert.match(app, /navButton\("activity", "Historique", view, "history"\)/);
+    assert.match(routes, /activity/);
+});
+
 test("les réglages d’e-mails exposent l’objet configurable et les sept variables", async () => {
     const app = await readFile(new URL("../../Frontend/app.js", import.meta.url), "utf8");
     const auth = await readFile(new URL("../routes/auth.js", import.meta.url), "utf8");
