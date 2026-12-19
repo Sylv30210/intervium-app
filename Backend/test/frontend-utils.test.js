@@ -182,6 +182,24 @@ test("les modèles d’e-mails remplacent les variables et neutralisent les vale
     assert.equal(renderEmailTemplate("Test {adresse} {inconnue}", { ...variables, adresse: "" }), "Test");
 });
 
+test("une date invalide ne bloque pas la génération des modèles de rapport", () => {
+    const variables = emailTemplateVariables({
+        numero_rapport: "2026-0042",
+        date_intervention: "date-invalide",
+    });
+
+    assert.equal(renderEmailTemplate("Rapport {numero} - {date}", variables), "Rapport 2026-0042 -");
+});
+
+test("les dates PostgreSQL converties en objets Date restent valides dans les modèles", () => {
+    const variables = emailTemplateVariables({
+        numero_rapport: "2026-0042",
+        date_intervention: new Date("2026-12-19T00:00:00.000Z"),
+    });
+
+    assert.equal(renderEmailTemplate("Rapport {numero} - {date}", variables), "Rapport 2026-0042 - 19/12/2026");
+});
+
 test("la navigation harmonise les libellés et expose l’historique sur ordinateur", async () => {
     const app = await readFile(new URL("../../Frontend/app.js", import.meta.url), "utf8");
     const routes = await readFile(new URL("../../Frontend/navigation/routes.js", import.meta.url), "utf8");

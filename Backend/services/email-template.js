@@ -1,6 +1,11 @@
 export function emailTemplateVariables(intervention, equipment = null) {
-    const dateValue = intervention?.date_intervention
-        ? new Intl.DateTimeFormat("fr-FR").format(new Date(`${String(intervention.date_intervention).slice(0, 10)}T12:00:00`))
+    const dateSource = intervention?.date_intervention;
+    const dateText = dateSource instanceof Date
+        ? Number.isNaN(dateSource.getTime()) ? "" : dateSource.toISOString().slice(0, 10)
+        : String(dateSource || "").slice(0, 10);
+    const date = dateText ? new Date(`${dateText}T12:00:00Z`) : null;
+    const dateValue = date && !Number.isNaN(date.getTime())
+        ? new Intl.DateTimeFormat("fr-FR", { timeZone: "UTC" }).format(date)
         : "";
     const equipmentParts = equipment
         ? [equipment.type, equipment.marque, equipment.modele, equipment.numero_serie]
