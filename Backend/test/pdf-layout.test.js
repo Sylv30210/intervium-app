@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { allocatePhotosToSections, checkboxValueUsesCheckmark, contactLines, interventionPdfFilename, pdfFieldLabelVisible, pdfFieldTitleBox, pdfFieldTitleStyle, pdfHalfWidthPlacement, pdfPhotoGridLayout, prepareEmojiAssets, reportTableCellValue, reportValue, signatureFrameLayout } from "../services/pdf.js";
+import { allocatePhotosToSections, checkboxValueUsesCheckmark, contactLines, interventionPdfFilename, pdfFieldLabelVisible, pdfFieldTitleBox, pdfFieldTitleStyle, pdfHalfWidthPlacement, pdfPhotoGridLayout, prepareEmojiAssets, renderPdfFooterText, reportTableCellValue, reportValue, signatureFrameLayout } from "../services/pdf.js";
 
 test("un champ demi-largeur reste en demi-colonne même lorsqu’il est seul", () => {
     assert.deepEqual(pdfHalfWidthPlacement({ type: "address", width: "half" }, null), {
@@ -81,6 +81,27 @@ test("les emojis sont préparés comme images PDF via les assets Twemoji", async
 test("le fichier PDF reprend le numéro métier du rapport", () => {
     assert.equal(interventionPdfFilename({ id: 42, numero_rapport: "2026-0007" }), "rapport-2026-0007.pdf");
     assert.equal(interventionPdfFilename({ id: 42 }), "rapport-42.pdf");
+});
+
+test("les variables du pied de page PDF sont remplacées avec les données du rapport", () => {
+    const intervention = {
+        numero_rapport: "2026-0007",
+        client_nom: "Client Test",
+        date_intervention: "2026-12-19",
+        adresse_chantier: "12 rue des Lilas",
+        entreprise_nom: "Intervium",
+        titre: "Maintenance",
+    };
+
+    assert.equal(
+        renderPdfFooterText("Rapport {numero} - {client} - {materiel} - {date} - {adresse} - {entreprise} - {titre}", intervention, {
+            type: "Pompe",
+            marque: "ABC",
+            modele: "P-100",
+            numero_serie: "SN42",
+        }),
+        "Rapport 2026-0007 - Client Test - Pompe · ABC · P-100 · SN42 - 19/12/2026 - 12 rue des Lilas - Intervium - Maintenance",
+    );
 });
 
 test("les choix de cases à cocher sont rendus ligne par ligne dans le PDF", () => {
