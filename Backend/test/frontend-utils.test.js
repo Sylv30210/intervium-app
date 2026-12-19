@@ -68,6 +68,28 @@ test("les rapports démarrent avec leur numéro numérique décroissant", async 
     assert.match(interventions, /requestedSort = hasRequestedSort \? pagination\.sort : "rapport"/);
 });
 
+test("l’historique des matériels expose les interventions du bon matériel", async () => {
+    const app = await readFile(new URL("../../Frontend/app.js", import.meta.url), "utf8");
+    const resources = await readFile(new URL("../../Frontend/views/resources.js", import.meta.url), "utf8");
+    const equipements = await readFile(new URL("../routes/equipements.js", import.meta.url), "utf8");
+    assert.match(app, /openEquipmentDetail/);
+    assert.match(resources, /Voir l’historique/);
+    assert.match(equipements, /router\.get\("\/:id\/interventions"/);
+    assert.match(equipements, /i\.equipement_id = \$1/);
+    assert.match(equipements, /i\.client_id = \$3/);
+});
+
+test("la création reprend uniquement l’adresse du dernier chantier du matériel", async () => {
+    const app = await readFile(new URL("../../Frontend/app.js", import.meta.url), "utf8");
+    const equipements = await readFile(new URL("../routes/equipements.js", import.meta.url), "utf8");
+    assert.match(app, /\/last-address\?client_id=/);
+    assert.match(app, /siteAddressManuallyEdited/);
+    assert.doesNotMatch(app, /last-address[\s\S]{0,400}(titre|travaux_demandes|compte_rendu)/);
+    assert.match(equipements, /router\.get\("\/:id\/last-address"/);
+    assert.match(equipements, /i\.date_intervention DESC NULLS LAST/);
+    assert.match(equipements, /adresse_chantier IS NOT NULL/);
+});
+
 test("le planning charge sa période séparément de la page de rapports affichée", async () => {
     const app = await readFile(new URL("../../Frontend/app.js", import.meta.url), "utf8");
     const interventions = await readFile(new URL("../routes/interventions.js", import.meta.url), "utf8");

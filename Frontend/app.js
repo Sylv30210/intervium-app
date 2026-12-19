@@ -766,6 +766,7 @@ function bindMainActions(view) {
     document.querySelectorAll("[data-delete-template]").forEach((button) => button.addEventListener("click", () => deleteTemplate(button.dataset.deleteTemplate, button)));
     document.querySelectorAll("[data-open-document]").forEach((button) => button.addEventListener("click", () => openDocumentDetails(button.dataset.openDocument)));
     document.querySelectorAll("[data-open-client]").forEach((button) => button.addEventListener("click", () => openClientDetails(button.dataset.openClient)));
+    document.querySelectorAll("[data-open-equipment]").forEach((button) => button.addEventListener("click", () => openEquipmentDetail(button.dataset.openEquipment)));
     document.querySelectorAll("[data-edit-equipment]").forEach((button) => button.addEventListener("click", () => openEquipmentEditor(button.dataset.editEquipment)));
     document.querySelectorAll("[data-delete-document]").forEach((button) => button.addEventListener("click", () => deleteDocument(button.dataset.deleteDocument, button)));
     bindDeletes("intervention", "/interventions", "interventions");
@@ -2200,12 +2201,19 @@ function openClientEquipmentForm(detail) {
     });
 }
 
-function openClientEquipmentDetail(detail, equipmentId) {
+async function openClientEquipmentDetail(detail, equipmentId) {
     const equipment = detail.equipements.find((item) => String(item.id) === String(equipmentId));
     if (!equipment) return;
-    modal("Détail de l’équipement", `<div class="client-detail-grid"><div class="detail-box"><strong>Type</strong>${escapeHtml(equipment.type || "—")}</div><div class="detail-box"><strong>Marque</strong>${escapeHtml(equipment.marque || "—")}</div><div class="detail-box"><strong>Modèle</strong>${escapeHtml(equipment.modele || "—")}</div><div class="detail-box"><strong>Numéro de série</strong>${escapeHtml(equipment.numero_serie || "—")}</div><div class="detail-box"><strong>Année d’installation</strong>${escapeHtml(equipment.annee_installation || "—")}</div><div class="detail-box"><strong>Dernière intervention</strong>${equipment.derniere_intervention_date ? `${formatDate(equipment.derniere_intervention_date)} — ${escapeHtml(equipment.derniere_intervention_titre || "")}` : "Aucune"}</div></div>${currentUser.role === "ADMIN" ? '<button class="primary wide" id="edit-client-equipment">Modifier l’équipement</button>' : ""}<button class="secondary wide" id="back-to-client">Retour à la fiche client</button>`);
+    const history = await api(`/equipements/${equipment.id}/interventions`).catch(() => null);
+    const interventionRows = history?.interventions?.length
+        ? history.interventions.map((item) => `<button class="related-card" data-equipment-intervention="${item.id}"><span><strong>${escapeHtml(item.numero_rapport || `Intervention ${item.id}`)} — ${escapeHtml(item.titre)}</strong><small>${formatDate(item.date_intervention)} ${escapeHtml(item.heure?.slice(0, 5) || "")} · ${statusLabel(item.statut)}</small><small>${escapeHtml(item.adresse_chantier || "Adresse du chantier non renseignée")}</small></span><span aria-hidden="true">›</span></button>`).join("")
+        : '<div class="empty">Aucune intervention associée à ce matériel.</div>';
+    modal("Détail de l’équipement", `<div class="client-detail-grid"><div class="detail-box"><strong>Type</strong>${escapeHtml(equipment.type || "—")}</div><div class="detail-box"><strong>Marque</strong>${escapeHtml(equipment.marque || "—")}</div><div class="detail-box"><strong>Modèle</strong>${escapeHtml(equipment.modele || "—")}</div><div class="detail-box"><strong>Numéro de série</strong>${escapeHtml(equipment.numero_serie || "—")}</div><div class="detail-box"><strong>Année d’installation</strong>${escapeHtml(equipment.annee_installation || "—")}</div><div class="detail-box"><strong>Dernière intervention</strong>${equipment.derniere_intervention_date ? `${formatDate(equipment.derniere_intervention_date)} — ${escapeHtml(equipment.derniere_intervention_titre || "")}` : "Aucune"}</div></div><section class="panel"><h3>Historique des interventions</h3><div class="related-list">${interventionRows}</div></section>${currentUser.role === "ADMIN" ? '<button class="primary wide" id="edit-client-equipment">Modifier l’équipement</button>' : ""}<button class="secondary wide" id="back-to-client">Retour à la fiche client</button>`);
     document.getElementById("edit-client-equipment")?.addEventListener("click", () => openEditEquipment(detail, equipment));
     document.getElementById("back-to-client").addEventListener("click", () => renderClientDetail(detail, "equipements"));
+    document.querySelectorAll("[data-equipment-intervention]").forEach((button) =>
+        button.addEventListener("click", () => openIntervention(button.dataset.equipmentIntervention))
+    );
 }
 
 function openEditEquipment(detail, equipment) {
@@ -2231,6 +2239,25 @@ function openEditEquipment(detail, equipment) {
 function openNewEquipment() {
     modal("Nouveau matériel", `<form id="equipment-form"><div class="field"><label>Client</label><select name="client_id" required><option value="">Sélectionner un client</option>${clientOptions()}</select></div>${equipmentFields(field)}<button class="primary wide">Créer le matériel</button></form>`);
     document.getElementById("equipment-form").addEventListener("submit", async (event) => submitForm(event, "/equipements", "equipements"));
+}
+
+async function openEquipmentDetail(id) {
+    modal("Fiche matériel", `<div class="empty"><span class="spinner" aria-hidden="true"></span> Chargement de l’historique…</div>`);
+    try {
+        const result = await api(`/equipements/${id}/interventions`);
+        const equipment = result.equipment;
+        const label = [equipment.type, equipment.marque, equipment.modele].filter(Boolean).join(" · ") || `Matériel ${equipment.id}`;
+        const rows = result.interventions?.length
+            ? result.interventions.map((item) => `<button class="related-card" data-equipment-intervention="${item.id}"><span><strong>${escapeHtml(item.numero_rapport || `Intervention ${item.id}`)} — ${escapeHtml(item.titre)}</strong><small>${formatDate(item.date_intervention)} ${escapeHtml(item.heure?.slice(0, 5) || "")} · ${statusLabel(item.statut)}</small><small>${escapeHtml(item.technicien_nom || "Non assigné")} · ${escapeHtml(item.adresse_chantier || "Adresse du chantier non renseignée")}</small></span><span aria-hidden="true">›</span></button>`).join("")
+            : '<div class="empty">Aucune intervention associée à ce matériel.</div>';
+        modal("Fiche matériel", `<div class="client-detail-grid"><div class="detail-box"><strong>Client</strong>${escapeHtml(equipment.client_nom || "—")}</div><div class="detail-box"><strong>Type</strong>${escapeHtml(equipment.type || "—")}</div><div class="detail-box"><strong>Marque</strong>${escapeHtml(equipment.marque || "—")}</div><div class="detail-box"><strong>Modèle</strong>${escapeHtml(equipment.modele || "—")}</div><div class="detail-box"><strong>Numéro de série</strong>${escapeHtml(equipment.numero_serie || "—")}</div><div class="detail-box"><strong>Année d’installation</strong>${escapeHtml(equipment.annee_installation || "—")}</div></div><section class="panel"><h3>${escapeHtml(label)}</h3><p class="muted">Historique complet — du plus récent au plus ancien</p><div class="related-list">${rows}</div></section>${currentUser.role === "ADMIN" ? '<button class="primary wide" id="edit-equipment-detail">Modifier le matériel</button>' : ""}`);
+        document.getElementById("edit-equipment-detail")?.addEventListener("click", () => openEquipmentEditor(id));
+        document.querySelectorAll("[data-equipment-intervention]").forEach((button) =>
+            button.addEventListener("click", () => openIntervention(button.dataset.equipmentIntervention))
+        );
+    } catch (error) {
+        modal("Fiche matériel", `<div class="error">${escapeHtml(error.message)}</div>`);
+    }
 }
 
 function openEquipmentEditor(id) {
@@ -2370,6 +2397,7 @@ async function loadCreationOptions() {
 async function openNewIntervention(source = null) {
     await loadCreationOptions();
     if (!creationClients.length) return toast("Aucun client disponible. Contactez un administrateur.", true);
+    let siteAddressManuallyEdited = false;
     const isSimilarIntervention = Boolean(source);
     const sourceClient = source && creationClients.some((client) => String(client.id) === String(source.client_id)) ? source.client_id : null;
     const sourceEquipment = source && creationEquipements.some((equipment) => String(equipment.id) === String(source.equipement_id) && String(equipment.client_id) === String(sourceClient)) ? source.equipement_id : null;
@@ -2381,6 +2409,9 @@ async function openNewIntervention(source = null) {
     const siteAddressField = `<div class="field"><label>Adresse du chantier</label><input id="new-site-address" name="adresse_chantier" autocomplete="street-address" value="${escapeHtml(source?.adresse_chantier || "")}"><label class="setting-check"><input id="copy-client-address" type="checkbox"> Reprendre l’adresse du client</label></div>`;
     const sourceNotice = isSimilarIntervention ? `<p class="muted">Nouvelle intervention basée sur <strong>${escapeHtml(source.numero_rapport || source.titre)}</strong>. Les dates, le statut, le numéro, les photos, signatures et données d’exécution ne sont pas repris.</p>` : "";
     modal(isSimilarIntervention ? "Créer une intervention similaire" : "Planifier une intervention", `<form id="intervention-form"><input type="hidden" name="creation_type" value="PLANIFIEE"><input type="hidden" name="statut" value="PLANIFIEE">${sourceNotice}<div class="grid2"><div class="field"><label>Client</label><select id="new-client" name="client_id" required><option value="">Sélectionner un client</option>${creationClientOptions(creationClients, sourceClient)}</select></div>${technicianField}</div><div class="field"><label>Matériel concerné</label><select id="new-equipment" name="equipement_id" ${sourceClient ? "" : "disabled"}><option value="">Aucun matériel / sélectionner</option>${sourceClient ? creationEquipmentOptions(sourceClient, sourceEquipment) : ""}</select></div>${field("Objet de l’intervention", "titre", "text", true, source?.titre || "")}${siteAddressField}<div class="field"><label>Description</label><textarea name="description">${escapeHtml(source?.description || "")}</textarea></div><div class="field"><label>Travaux demandés</label><textarea name="travaux_demandes">${escapeHtml(source?.travaux_demandes || "")}</textarea></div>${scheduleFields}<div class="field"><label>Modèle de rapport</label><select id="new-report-template" name="modele_rapport_id"><option value="">Rapport libre</option>${reportTemplates.filter((template) => template.actif).map((template) => `<option value="${template.id}" ${String(template.id) === String(sourceTemplate) ? "selected" : ""}>${escapeHtml(template.nom)}</option>`).join("")}</select><p class="field-help">Les champs du rapport restent vides pour cette nouvelle intervention.</p></div><div id="new-report-fields"></div><button class="primary wide">Planifier l’intervention</button></form>`);
+    document.getElementById("new-site-address")?.addEventListener("input", () => {
+        siteAddressManuallyEdited = true;
+    });
     document.getElementById("new-client").addEventListener("change", (event) => {
         const equipmentSelect = document.getElementById("new-equipment");
         equipmentSelect.innerHTML = `<option value="">Aucun matériel / sélectionner</option>${creationEquipmentOptions(event.target.value)}`;
@@ -2388,12 +2419,26 @@ async function openNewIntervention(source = null) {
         if (document.getElementById("copy-client-address")?.checked) {
             const client = creationClients.find((item) => String(item.id) === String(event.target.value));
             document.getElementById("new-site-address").value = client?.adresse || "";
+            siteAddressManuallyEdited = true;
         }
     });
     document.getElementById("copy-client-address")?.addEventListener("change", (event) => {
         if (!event.target.checked) return;
         const client = creationClients.find((item) => String(item.id) === String(document.getElementById("new-client").value));
         document.getElementById("new-site-address").value = client?.adresse || "";
+        siteAddressManuallyEdited = true;
+    });
+    document.getElementById("new-equipment").addEventListener("change", async (event) => {
+        if (siteAddressManuallyEdited || !event.target.value) return;
+        const clientId = document.getElementById("new-client").value;
+        try {
+            const result = await api(`/equipements/${event.target.value}/last-address?client_id=${encodeURIComponent(clientId)}`);
+            if (!siteAddressManuallyEdited && result.adresse_chantier) {
+                document.getElementById("new-site-address").value = result.adresse_chantier;
+            }
+        } catch (error) {
+            toast(error.message, true);
+        }
     });
     document.getElementById("new-report-template").addEventListener("change", (event) => {
         const template = reportTemplates.find((item) => String(item.id) === String(event.target.value));

@@ -73,6 +73,116 @@ router.get("/", async (req, res) => {
     }
 });
 
+async function accessibleEquipment(id, entrepriseId, user) {
+    const values = [id, entrepriseId];
+    let accessFilter = "";
+    if (user.role === "CLIENT") {
+        values.push(user.id);
+        accessFilter = "AND c.utilisateur_id = $3";
+    }
+    const result = await pool.query(
+        `SELECT e.*, c.nom AS client_nom,
+                c.utilisateur_id AS client_utilisateur_id
+         FROM equipements e
+         JOIN clients c
+           ON c.id = e.client_id AND c.entreprise_id = e.entreprise_id
+         WHERE e.id = $1 AND e.entreprise_id = $2 ${accessFilter}`,
+        values
+    );
+    return result.rows[0] || null;
+}
+
+router.get("/:id", async (req, res) => {
+    const id = positiveId(req.params.id);
+    if (!id) return res.status(400).json({ error: "Identifiant matériel invalide." });
+    try {
+        const equipment = await accessibleEquipment(id, req.user.entreprise_id, req.user);
+        if (!equipment) return res.status(404).json({ error: "Matériel introuvable." });
+        return res.json(equipment);
+    } catch (error) {
+        console.error("Échec du détail du matériel", error);
+        return res.status(500).json({ error: "Impossible de charger le matériel." });
+    }
+});
+
+router.get("/:id/interventions", async (req, res) => {
+    const id = positiveId(req.params.id);
+    if (!id) return res.status(400).json({ error: "Identifiant matériel invalide." });
+    try {
+        const equipment = await accessibleEquipment(id, req.user.entreprise_id, req.user);
+        if (!equipment) return res.status(404).json({ error: "Matériel introuvable." });
+
+        const values = [id, req.user.entreprise_id, equipment.client_id];
+        let roleFilter = "";
+        if (req.user.role === "TECHNICIEN") {
+            values.push(req.user.id);
+            roleFilter = "AND i.technicien_id = $4";
+        }
+        const result = await pool.query(
+            `SELECT i.id, i.numero_rapport, i.titre, i.description, i.adresse_chantier,
+                    i.statut, i.date_intervention, i.heure, i.created_at,
+                    c.nom AS client_nom,
+                    u.nom AS technicien_nom,
+                    e.type AS equipement_type, e.marque AS equipement_marque,
+                    e.modele AS equipement_modele, e.numero_serie AS equipement_numero_serie
+             FROM interventions i
+             JOIN clients c
+               ON c.id = i.client_id AND c.entreprise_id = i.entreprise_id
+             JOIN equipements e
+               ON e.id = i.equipement_id
+              AND e.client_id = i.client_id
+              AND e.entreprise_id = i.entreprise_id
+             LEFT JOIN utilisateurs u
+               ON u.id = i.technicien_id AND u.entreprise_id = i.entreprise_id
+             WHERE i.equipement_id = $1
+               AND i.entreprise_id = $2
+               AND i.client_id = $3
+               ${roleFilter}
+             ORDER BY i.date_intervention DESC NULLS LAST,
+                      NULLIF(regexp_replace(COALESCE(i.numero_rapport, ''), '[^0-9]', '', 'g'), '')::bigint DESC NULLS LAST,
+                      i.id DESC`,
+            values
+        );
+        return res.json({ equipment, interventions: result.rows });
+    } catch (error) {
+        console.error("Échec de l’historique du matériel", error);
+        return res.status(500).json({ error: "Impossible de charger les interventions du matériel." });
+    }
+});
+
+router.get("/:id/last-address", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res) => {
+    const id = positiveId(req.params.id);
+    const clientId = positiveId(req.query.client_id);
+    if (!id || !clientId) {
+        return res.status(400).json({ error: "Matériel ou client invalide." });
+    }
+    try {
+        const result = await pool.query(
+            `SELECT i.adresse_chantier
+             FROM interventions i
+             JOIN equipements e
+               ON e.id = i.equipement_id
+              AND e.client_id = i.client_id
+              AND e.entreprise_id = i.entreprise_id
+             WHERE i.entreprise_id = $1
+               AND i.equipement_id = $2
+               AND i.client_id = $3
+               AND i.adresse_chantier IS NOT NULL
+               AND btrim(i.adresse_chantier) <> ''
+               AND ($4 = 'ADMIN' OR i.technicien_id = $5)
+             ORDER BY i.date_intervention DESC NULLS LAST,
+                      NULLIF(regexp_replace(COALESCE(i.numero_rapport, ''), '[^0-9]', '', 'g'), '')::bigint DESC NULLS LAST,
+                      i.id DESC
+             LIMIT 1`,
+            [req.user.entreprise_id, id, clientId, req.user.role, req.user.id]
+        );
+        return res.json({ adresse_chantier: result.rows[0]?.adresse_chantier || null });
+    } catch (error) {
+        console.error("Échec de la récupération de l’adresse du chantier", error);
+        return res.status(500).json({ error: "Impossible de récupérer l’adresse du chantier." });
+    }
+});
+
 router.post("/", requireRole(["ADMIN"]), async (req, res) => {
     const clientId = positiveId(req.body.client_id);
     if (!clientId) return res.status(400).json({ error: "client_id invalide." });
