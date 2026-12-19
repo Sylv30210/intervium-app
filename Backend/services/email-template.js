@@ -1,7 +1,29 @@
+function formatReportDate(value) {
+    let year;
+    let month;
+    let day;
+
+    if (value instanceof Date) {
+        if (Number.isNaN(value.getTime())) return "";
+        year = value.getFullYear();
+        month = value.getMonth() + 1;
+        day = value.getDate();
+    } else {
+        const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value ?? ""));
+        if (!match) return "";
+        [, year, month, day] = match;
+        year = Number(year);
+        month = Number(month);
+        day = Number(day);
+    }
+
+    const date = new Date(year, month - 1, day, 12);
+    if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return "";
+    return new Intl.DateTimeFormat("fr-FR").format(date);
+}
+
 export function emailTemplateVariables(intervention, equipment = null) {
-    const dateValue = intervention?.date_intervention
-        ? new Intl.DateTimeFormat("fr-FR").format(new Date(`${String(intervention.date_intervention).slice(0, 10)}T12:00:00`))
-        : "";
+    const dateValue = formatReportDate(intervention?.date_intervention);
     const equipmentParts = equipment
         ? [equipment.type, equipment.marque, equipment.modele, equipment.numero_serie]
         : [intervention?.equipement_type, intervention?.equipement_marque, intervention?.equipement_modele, intervention?.equipement_numero_serie];

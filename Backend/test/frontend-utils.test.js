@@ -182,6 +182,11 @@ test("les modèles d’e-mails remplacent les variables et neutralisent les vale
     assert.equal(renderEmailTemplate("Test {adresse} {inconnue}", { ...variables, adresse: "" }), "Test");
 });
 
+test("les dates PostgreSQL en objet Date sont formatées et les dates invalides restent vides", () => {
+    assert.equal(emailTemplateVariables({ date_intervention: new Date(2026, 11, 19) }).date, "19/12/2026");
+    assert.equal(emailTemplateVariables({ date_intervention: "date invalide" }).date, "");
+});
+
 test("la navigation harmonise les libellés et expose l’historique sur ordinateur", async () => {
     const app = await readFile(new URL("../../Frontend/app.js", import.meta.url), "utf8");
     const routes = await readFile(new URL("../../Frontend/navigation/routes.js", import.meta.url), "utf8");
