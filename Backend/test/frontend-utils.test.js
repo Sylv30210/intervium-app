@@ -8,6 +8,7 @@ import { calculateDocumentTotals } from "../../Frontend/documents/totals.js";
 import { companyLogoSourceUrl, photoSourceUrl, reportSignatureSourceUrl, signatureSourceUrl, userSignatureSourceUrl } from "../../Frontend/utils/media.js";
 import { COLLECTION_PAGE_LIMIT, collectionPageUrl } from "../../Frontend/utils/collections.js";
 import { adminCopyRecipients, normalizeEmailList } from "../services/email-admin-copy.js";
+import { emailTemplateVariables, renderEmailTemplate } from "../services/email-template.js";
 
 test("les valeurs injectées dans l'interface sont échappées", () => {
     assert.equal(escapeHtml('<img src=x onerror="alert(1)">'), "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
@@ -159,6 +160,35 @@ test("la suppression définitive de compte exige une zone dangereuse et une conf
     assert.match(auth, /router\.delete\(\"\/account\"/);
     assert.match(auth, /confirmation !== "SUPPRIMER"/);
     assert.match(auth, /res\.clearCookie\(COOKIE_NAME/);
+});
+
+test("les modèles d’e-mails remplacent les variables et neutralisent les valeurs absentes", () => {
+    const variables = emailTemplateVariables({
+        numero_rapport: "2026-0042",
+        client_nom: "Client Test",
+        titre: "Maintenance",
+        adresse_chantier: "12 rue des Fleurs",
+        entreprise_nom: "Intervium",
+        equipement_type: "Pompe",
+        equipement_marque: "ABC",
+        equipement_modele: "P-100",
+        equipement_numero_serie: "SN42",
+        date_intervention: "2026-12-19",
+    });
+    assert.equal(
+        renderEmailTemplate("Rapport {numero} - {client} - {materiel}", variables),
+        "Rapport 2026-0042 - Client Test - Pompe · ABC · P-100 · SN42"
+    );
+    assert.equal(renderEmailTemplate("Test {adresse} {inconnue}", { ...variables, adresse: "" }), "Test");
+});
+
+test("les réglages d’e-mails exposent l’objet configurable et les sept variables", async () => {
+    const app = await readFile(new URL("../../Frontend/app.js", import.meta.url), "utf8");
+    const auth = await readFile(new URL("../routes/auth.js", import.meta.url), "utf8");
+    assert.match(app, /name="default_email_subject"/);
+    assert.match(app, /Objet généré/);
+    assert.match(app, /\{materiel\}[\s\S]*\{date\}[\s\S]*\{adresse\}/);
+    assert.match(auth, /default_email_subject/);
 });
 
 test("les rapports exposent le choix autre, le nom du signataire et le message e-mail par défaut", async () => {

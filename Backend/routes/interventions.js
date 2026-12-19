@@ -6,6 +6,7 @@ import { generateInterventionPdf, interventionPdfFilename } from "../services/pd
 import { removeStoredUpload } from "../services/storage.js";
 import { sendEmail } from "../services/email-sender.js";
 import { activeAdminEmails, adminCopyRecipients } from "../services/email-admin-copy.js";
+import { defaultEmailMessage, defaultEmailSubject, emailTemplateVariables, renderEmailTemplate } from "../services/email-template.js";
 import { paginatedResponse, paginationFromRequest } from "../utils/pagination.js";
 
 const router = express.Router();
@@ -599,6 +600,46 @@ router.get("/:id/pdf", async (req, res) => {
     }
 });
 
+router.post("/:id/email-preview", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res) => {
+    const id = positiveId(req.params.id);
+    if (!id) return res.status(400).json({ error: "Identifiant intervention invalide." });
+    try {
+        const result = await pool.query(
+            `SELECT i.*, e.nom AS entreprise_nom, e.report_settings AS entreprise_report_settings,
+                    c.nom AS client_nom,
+                    eq.type AS equipement_type, eq.marque AS equipement_marque,
+                    eq.modele AS equipement_modele, eq.numero_serie AS equipement_numero_serie
+             FROM interventions i
+             JOIN entreprises e ON e.id = i.entreprise_id
+             JOIN clients c ON c.id = i.client_id AND c.entreprise_id = i.entreprise_id
+             LEFT JOIN equipements eq
+               ON eq.id = i.equipement_id
+              AND eq.client_id = i.client_id
+              AND eq.entreprise_id = i.entreprise_id
+             WHERE i.id = $1 AND i.entreprise_id = $2
+               AND ($3 = 'ADMIN' OR i.technicien_id = $4)`,
+            [id, req.user.entreprise_id, req.user.role, req.user.id]
+        );
+        const intervention = result.rows[0];
+        if (!intervention) return res.status(404).json({ error: "Rapport introuvable." });
+        const settings = intervention.entreprise_report_settings || {};
+        const variables = emailTemplateVariables(intervention);
+        const subjectTemplate = typeof req.body.subject_template === "string" && req.body.subject_template.trim()
+            ? req.body.subject_template
+            : settings.default_email_subject || defaultEmailSubject();
+        const messageTemplate = typeof req.body.message_template === "string" && req.body.message_template.trim()
+            ? req.body.message_template
+            : settings.default_email_message || defaultEmailMessage();
+        return res.json({
+            subject: renderEmailTemplate(subjectTemplate, variables),
+            message: renderEmailTemplate(messageTemplate, variables),
+        });
+    } catch (error) {
+        console.error("Échec de la prévisualisation de l’e-mail", error);
+        return res.status(500).json({ error: "Impossible de générer l’aperçu de l’e-mail." });
+    }
+});
+
 router.post("/:id/email", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res) => {
     const id = positiveId(req.params.id);
     const recipients = Array.isArray(req.body.recipients)
@@ -638,14 +679,23 @@ router.post("/:id/email", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res)
         const photos = selectedIds ? photoResult.rows.filter((photo) => selectedIds.includes(Number(photo.id))) : photoResult.rows;
         const pdf = await generateInterventionPdf({ intervention, equipments: equipmentResult.rows, photos });
         const settings = intervention.entreprise_report_settings || {};
+        const variables = emailTemplateVariables(intervention, equipmentResult.rows[0] || null);
+        const subjectTemplate = req.body.subject?.trim()
+            || settings.default_email_subject
+            || defaultEmailSubject();
+        const messageTemplate = req.body.message?.trim()
+            || settings.default_email_message
+            || defaultEmailMessage();
+        const renderedSubject = renderEmailTemplate(subjectTemplate, variables);
+        const renderedMessage = renderEmailTemplate(messageTemplate, variables);
         const adminBcc = req.user.role === "TECHNICIEN"
             ? adminCopyRecipients(await activeAdminEmails(req.user.entreprise_id), recipients)
             : [];
         await sendEmail({
             user: req.user, connectionId: Number(req.body.connection_id) || null, to: recipients,
             bcc: adminBcc,
-            subject: req.body.subject?.trim() || `Rapport ${intervention.titre}`,
-            text: req.body.message?.trim() || `Bonjour,\n\nVeuillez trouver ci-joint le rapport « ${intervention.titre} ».\n\nCordialement,\n${settings.display_name || intervention.entreprise_nom}`,
+            subject: renderedSubject || `Rapport ${intervention.titre}`,
+            text: renderedMessage || `Bonjour,\n\nVeuillez trouver ci-joint le rapport « ${intervention.titre} ».\n\nCordialement,\n${settings.display_name || intervention.entreprise_nom}`,
             attachments: [{ content: pdf, filename: interventionPdfFilename(intervention), contentType: "application/pdf" }],
         });
         await logActivity({ user: req.user, action: "SEND", resourceType: "intervention", resourceId: id, summary: `Rapport envoyé à ${recipients.length} destinataire(s)${adminBcc.length ? `, copie admin automatique (${adminBcc.length})` : ""}.` });

@@ -1346,7 +1346,8 @@ function openSettings() {
           <div class="field"><label>Taille du logo dans le PDF (%)</label><input name="logo_scale" type="number" min="60" max="140" value="${escapeHtml(reportSettings.logo_scale || 100)}"><span class="field-help">Réglage global entreprise, de 60 % à 140 %.</span></div>
           <div class="field"><label>Dernier numéro papier utilisé en ${reportNumberYear}</label><input name="report_number_start_sequence" type="number" min="0" max="9999" value="${escapeHtml(reportSettings.report_number_start_sequence || 0)}"><span class="field-help">Exemple : indiquez 120 si le dernier rapport papier est le n° 120 ; le prochain rapport Intervium sera ${reportNumberYear}-0121. La numérotation repart par année.</span></div>
           <div class="field"><label>Texte du pied de page</label><input name="footer_text" maxlength="240" placeholder="Ex. Merci pour votre confiance" value="${escapeHtml(reportSettings.footer_text || "")}"></div>
-          <div class="field"><label>Texte par défaut des e-mails de rapport</label><textarea name="default_email_message" rows="6" maxlength="1200" placeholder="Bonjour,\n\nVeuillez trouver ci-joint le rapport « {titre} ».\n\nCordialement,\n{entreprise}">${escapeHtml(reportSettings.default_email_message || "")}</textarea><span class="field-help">Variables disponibles : {titre}, {numero}, {client}, {entreprise}.</span></div>
+          <div class="field"><label>Objet par défaut des e-mails de rapport</label><input name="default_email_subject" maxlength="255" placeholder="Rapport {numero} - {client} - {materiel}" value="${escapeHtml(reportSettings.default_email_subject || "Rapport {numero} - {client} - {materiel}")}"><span class="field-help">Variables disponibles : {numero}, {client}, {materiel}, {date}, {adresse}, {entreprise}, {titre}.</span></div>
+          <div class="field"><label>Texte par défaut des e-mails de rapport</label><textarea name="default_email_message" rows="6" maxlength="1200" placeholder="Bonjour,\n\nVeuillez trouver ci-joint le rapport « {titre} ».\n\nCordialement,\n{entreprise}">${escapeHtml(reportSettings.default_email_message || "")}</textarea><span class="field-help">Variables disponibles : {numero}, {client}, {materiel}, {date}, {adresse}, {entreprise}, {titre}.</span></div>
           <div class="field"><label><input name="show_intervium" type="checkbox" ${reportSettings.show_intervium ? "checked" : ""}> Afficher discrètement « Généré avec Intervium »</label></div>
           <button class="primary wide" type="submit">Enregistrer l’identité des PDF</button>
         </form>` : "";
@@ -3054,16 +3055,47 @@ function defaultReportEmailMessage(item) {
         titre: item.titre || "",
         numero: item.numero_rapport || item.id || "",
         client: item.client_nom || "",
+        materiel: [item.equipement_type, item.equipement_marque, item.equipement_modele, item.equipement_numero_serie].filter(Boolean).join(" · "),
+        date: formatDate(item.date_intervention),
+        adresse: item.adresse_chantier || "",
         entreprise: settings.display_name || currentEntreprise?.nom || "",
     };
-    return template.replace(/\{(titre|numero|client|entreprise)\}/g, (_match, key) => variables[key]);
+    return template.replace(/\{([a-zA-Z]+)\}/g, (_match, key) => String(variables[key.toLowerCase()] || "").trim());
+}
+
+function defaultReportEmailSubject(item) {
+    const template = currentEntreprise?.report_settings?.default_email_subject || "Rapport {numero} - {client} - {materiel}";
+    const settings = currentEntreprise?.report_settings || {};
+    const variables = {
+        titre: item.titre || "",
+        numero: item.numero_rapport || item.id || "",
+        client: item.client_nom || "",
+        materiel: [item.equipement_type, item.equipement_marque, item.equipement_modele, item.equipement_numero_serie].filter(Boolean).join(" · "),
+        date: formatDate(item.date_intervention),
+        adresse: item.adresse_chantier || "",
+        entreprise: settings.display_name || currentEntreprise?.nom || "",
+    };
+    return template.replace(/\{([a-zA-Z]+)\}/g, (_match, key) => String(variables[key.toLowerCase()] || "").trim()).replace(/[ \t]{2,}/g, " ").trim();
 }
 
 function openReportEmail(item) {
     const selectedPhotoIds = [...document.querySelectorAll("[data-pdf-photo-id]:checked")].map((input) => Number(input.dataset.pdfPhotoId));
     const client = clients.find((entry) => String(entry.id) === String(item.client_id));
     const savedEmails = [...new Set([...(client?.report_emails || []), ...(client?.contact_report_emails || []), client?.email].filter(Boolean))];
-    modal("Envoyer le rapport", `<form id="report-email-form"><div class="field"><label>Compte expéditeur</label><select name="connection_id">${emailMailStatus.connections.filter((entry)=>entry.status==="ACTIVE"&&entry.id).map((entry)=>`<option value="${entry.id}">${escapeHtml(entry.email)} · ${escapeHtml(entry.provider)}</option>`).join("")}</select></div><div class="field"><label>Destinataires enregistrés</label><div class="checkbox-options">${savedEmails.length ? savedEmails.map((email) => `<label><input type="checkbox" name="saved_recipient" value="${escapeHtml(email)}" checked> ${escapeHtml(email)}</label>`).join("") : '<span class="muted">Aucune adresse enregistrée.</span>'}</div></div><div class="field"><label>Adresses libres supplémentaires</label><textarea name="free_recipients" rows="3" placeholder="Une adresse par ligne"></textarea></div><div class="field"><label>Objet</label><input name="subject" value="${escapeHtml(`Rapport ${item.titre}`)}"></div><div class="field"><label>Message</label><textarea name="message" rows="5">${escapeHtml(defaultReportEmailMessage(item))}</textarea></div><button class="primary wide" type="submit">Envoyer avec le PDF</button></form>`);
+    modal("Envoyer le rapport", `<form id="report-email-form"><div class="field"><label>Compte expéditeur</label><select name="connection_id">${emailMailStatus.connections.filter((entry)=>entry.status==="ACTIVE"&&entry.id).map((entry)=>`<option value="${entry.id}">${escapeHtml(entry.email)} · ${escapeHtml(entry.provider)}</option>`).join("")}</select></div><div class="field"><label>Destinataires enregistrés</label><div class="checkbox-options">${savedEmails.length ? savedEmails.map((email) => `<label><input type="checkbox" name="saved_recipient" value="${escapeHtml(email)}" checked> ${escapeHtml(email)}</label>`).join("") : '<span class="muted">Aucune adresse enregistrée.</span>'}</div></div><div class="field"><label>Adresses libres supplémentaires</label><textarea name="free_recipients" rows="3" placeholder="Une adresse par ligne"></textarea></div><div class="field"><label>Objet généré</label><input name="subject" value="${escapeHtml(defaultReportEmailSubject(item))}"><button class="secondary wide" type="button" id="refresh-email-preview">Actualiser depuis les paramètres</button></div><div class="field"><label>Message</label><textarea name="message" rows="5">${escapeHtml(defaultReportEmailMessage(item))}</textarea></div><button class="primary wide" type="submit">Envoyer avec le PDF</button></form>`);
+    document.getElementById("refresh-email-preview")?.addEventListener("click", async (event) =>
+        withBusy(event.currentTarget, async () => {
+            try {
+                const preview = await api(`/interventions/${item.id}/email-preview`, { method: "POST", body: "{}" });
+                const form = document.getElementById("report-email-form");
+                form.elements.subject.value = preview.subject;
+                form.elements.message.value = preview.message;
+                toast("Aperçu e-mail actualisé.");
+            } catch (error) {
+                toast(error.message, true);
+            }
+        })
+    );
     document.getElementById("report-email-form").addEventListener("submit", async (event) => {
         event.preventDefault();
         const form = formFromSubmitEvent(event);
