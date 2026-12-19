@@ -445,6 +445,75 @@ router.post("/", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res) => {
     }
 });
 
+router.get("/:id/neighbors", async (req, res) => {
+    const id = positiveId(req.params.id);
+    if (!id) return res.status(400).json({ error: "Identifiant intervention invalide." });
+    const values = [id, req.user.entreprise_id];
+    let roleFilter = "";
+    if (req.user.role === "TECHNICIEN") {
+        values.push(req.user.id);
+        roleFilter = "AND i.technicien_id = $3";
+    } else if (req.user.role === "CLIENT") {
+        values.push(req.user.id);
+        roleFilter = "AND c.utilisateur_id = $3";
+    }
+    try {
+        const currentResult = await pool.query(
+            `SELECT i.id, i.numero_rapport,
+                    NULLIF(regexp_replace(COALESCE(i.numero_rapport, ''), '[^0-9]', '', 'g'), '')::bigint AS numeric_number
+             FROM interventions i
+             JOIN clients c ON c.id = i.client_id AND c.entreprise_id = i.entreprise_id
+             WHERE i.id = $1 AND i.entreprise_id = $2 ${roleFilter}`,
+            values
+        );
+        const current = currentResult.rows[0];
+        if (!current) return res.status(404).json({ error: "Rapport introuvable." });
+        if (current.numeric_number === null) return res.json({ previous: null, next: null, current: current.id });
+
+        const neighborValues = [req.user.entreprise_id, current.numeric_number];
+        let neighborRoleFilter = "";
+        if (req.user.role === "TECHNICIEN") {
+            neighborValues.push(req.user.id);
+            neighborRoleFilter = "AND i.technicien_id = $3";
+        } else if (req.user.role === "CLIENT") {
+            neighborValues.push(req.user.id);
+            neighborRoleFilter = "AND c.utilisateur_id = $3";
+        }
+        const neighborResult = await pool.query(
+            `WITH ranked AS (
+                SELECT i.id, i.numero_rapport,
+                       NULLIF(regexp_replace(COALESCE(i.numero_rapport, ''), '[^0-9]', '', 'g'), '')::bigint AS numeric_number
+                FROM interventions i
+                JOIN clients c ON c.id = i.client_id AND c.entreprise_id = i.entreprise_id
+                WHERE i.entreprise_id = $1
+                  AND i.numero_rapport IS NOT NULL
+                  ${neighborRoleFilter}
+             )
+             SELECT
+               (SELECT json_build_object('id', id, 'numero_rapport', numero_rapport)
+                  FROM ranked
+                 WHERE numeric_number > $2
+                 ORDER BY numeric_number ASC, id ASC
+                 LIMIT 1) AS previous_report,
+               (SELECT json_build_object('id', id, 'numero_rapport', numero_rapport)
+                  FROM ranked
+                 WHERE numeric_number < $2
+                 ORDER BY numeric_number DESC, id DESC
+                 LIMIT 1) AS next_report`,
+            neighborValues
+        );
+        const neighbors = neighborResult.rows[0];
+        return res.json({
+            current: current.id,
+            previous: neighbors.previous_report || null,
+            next: neighbors.next_report || null,
+        });
+    } catch (error) {
+        console.error("Échec de la navigation entre rapports", error);
+        return res.status(500).json({ error: "Impossible de charger les rapports voisins." });
+    }
+});
+
 router.get("/:id/pdf", async (req, res) => {
     const id = positiveId(req.params.id);
     if (!id) return res.status(400).json({ error: "Identifiant intervention invalide." });

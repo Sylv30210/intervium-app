@@ -99,6 +99,17 @@ test("le planning charge sa période séparément de la page de rapports affich�
     assert.match(interventions, /i\.creation_type <> 'RAPPORT_DIRECT'/);
 });
 
+test("les fiches rapports exposent la navigation numérique précédent/suivant", async () => {
+    const app = await readFile(new URL("../../Frontend/app.js", import.meta.url), "utf8");
+    const interventions = await readFile(new URL("../routes/interventions.js", import.meta.url), "utf8");
+    assert.match(app, /Rapport précédent/);
+    assert.match(app, /Rapport suivant/);
+    assert.match(app, /\/neighbors/);
+    assert.match(interventions, /router\.get\("\/:id\/neighbors"/);
+    assert.match(interventions, /numeric_number > \$2/);
+    assert.match(interventions, /numeric_number < \$2/);
+});
+
 test("une intervention similaire reprend seulement les données de préparation", async () => {
     const app = await readFile(new URL("../../Frontend/app.js", import.meta.url), "utf8");
     assert.match(app, /async function openNewIntervention\(source = null\)/);

@@ -2649,6 +2649,23 @@ function reportDataSummary(item) {
     }).join("")}</section>`;
 }
 
+function reportNavigation(neighbors) {
+    if (!neighbors) return "";
+    const previous = neighbors.previous
+        ? `<button class="secondary" type="button" data-open-neighbor="${neighbors.previous.id}">‹ Rapport précédent</button>`
+        : '<button class="secondary" type="button" disabled>‹ Premier rapport</button>';
+    const next = neighbors.next
+        ? `<button class="secondary" type="button" data-open-neighbor="${neighbors.next.id}">Rapport suivant ›</button>`
+        : '<button class="secondary" type="button" disabled>Dernier rapport ›</button>';
+    return `<div class="report-navigation actions">${previous}${next}</div>`;
+}
+
+function bindReportNavigation() {
+    document.querySelectorAll("[data-open-neighbor]").forEach((button) =>
+        button.addEventListener("click", () => openIntervention(button.dataset.openNeighbor))
+    );
+}
+
 async function submitForm(event, path, view) {
     event.preventDefault();
     const form = formFromSubmitEvent(event);
@@ -2667,8 +2684,10 @@ async function submitForm(event, path, view) {
 async function openIntervention(id) {
     const item = interventions.find((entry) => String(entry.id) === String(id));
     if (!item) return;
+    const neighbors = await api(`/interventions/${item.id}/neighbors`).catch(() => null);
     if (currentUser.role === "CLIENT") {
-        modal("Rapport", `<p><strong>${escapeHtml(item.titre)}</strong><br><span class="muted">${escapeHtml(item.client_nom)} · ${formatDate(item.date_intervention)}</span></p><div class="field"><label>Description</label><p>${escapeHtml(item.description || "Aucune description.")}</p></div><div class="field"><label>Compte-rendu</label><p>${escapeHtml(item.compte_rendu || "Compte-rendu non disponible.")}</p></div>${reportDataSummary(item)}${mediaGallery(item)}${pdfButton(item)}`);
+        modal("Rapport", `${reportNavigation(neighbors)}<p><strong>${escapeHtml(item.titre)}</strong><br><span class="muted">${escapeHtml(item.client_nom)} · ${formatDate(item.date_intervention)}</span></p><div class="field"><label>Description</label><p>${escapeHtml(item.description || "Aucune description.")}</p></div><div class="field"><label>Compte-rendu</label><p>${escapeHtml(item.compte_rendu || "Compte-rendu non disponible.")}</p></div>${reportDataSummary(item)}${mediaGallery(item)}${pdfButton(item)}`);
+        bindReportNavigation();
         bindPdfDownload();
         return;
     }
@@ -2690,6 +2709,7 @@ async function openIntervention(id) {
         ? renderReportFields(item, localDraft?.payload?.donnees_rapport || item.donnees_rapport || {}, item.id)
         : "";
     modal("Rapport d’intervention", `<form id="edit-intervention-form" data-intervention-id="${item.id}">
+      ${reportNavigation(neighbors)}
       <p><strong>${escapeHtml(item.titre)}</strong><br><span class="muted">${escapeHtml(item.client_nom)} · ${formatDate(item.date_intervention)}</span></p>
       <button class="secondary wide" id="create-similar-intervention" type="button">${icon("plus")} Créer une intervention similaire</button>
       ${adminFields}
@@ -2701,6 +2721,7 @@ async function openIntervention(id) {
     </form><hr>${fileUpload({ id: "photo-file", name: "photo", label: "Ajouter des photos", help: "PNG, JPEG, WebP depuis l’appareil photo ou la photothèque", accept: "image/png,image/jpeg,image/webp", maxMb: 5, multiple: true })}<button class="secondary wide" id="upload-photo" type="button">${icon("upload")} Envoyer les photos</button>
     ${mediaGallery(item, true)}${pdfButton(item, true)}${emailButton(item)}`);
 
+    bindReportNavigation();
     bindReportFieldActions(document.getElementById("edit-intervention-form"));
     document.getElementById("create-similar-intervention")?.addEventListener("click", () => openNewIntervention(item));
     setupReportSignatureCanvases(id, document.getElementById("edit-intervention-form"));
