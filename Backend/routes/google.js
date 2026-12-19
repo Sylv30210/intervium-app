@@ -1,9 +1,11 @@
 import express from "express";
+import { apiRateLimit } from "../middleware/security.js";
 import { verifyToken } from "../middleware/auth.js";
 import { connectGoogleAccount, disconnectGoogle, googleAuthorizationUrl, googleConfigurationStatus, googleConnection, verifyGoogleState } from "../services/google.js";
 import { frontendOriginForRequest, safeFrontendRedirect } from "../utils/frontend-origin.js";
 
 const router = express.Router();
+router.use(apiRateLimit);
 
 router.get("/status", verifyToken, async (req, res) => {
     try {

@@ -6,7 +6,7 @@ const ALLOWED_ROLES = new Set(["ADMIN", "TECHNICIEN", "CLIENT", "SUPER_DEVELOPPE
 const CURRENT_TERMS_VERSION = "2026-07-17";
 
 function readCookie(req, name) {
-    const cookieHeader = req.headers.cookie;
+    const cookieHeader = req.headers?.cookie;
 
     if (!cookieHeader) return null;
 
@@ -78,6 +78,16 @@ function decodeSession(req) {
         role: payload.role,
         nom: payload.nom,
     };
+}
+
+export function rateLimitSessionIdentity(req) {
+    try {
+        const sessionUser = decodeSession(req);
+        return { id: sessionUser.id, entreprise_id: sessionUser.entreprise_id };
+    } catch (error) {
+        if (error.status === 401 || error.message === "JWT_SECRET n'est pas configuré.") return null;
+        throw error;
+    }
 }
 
 export async function verifyToken(req, res, next) {

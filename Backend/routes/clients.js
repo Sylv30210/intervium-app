@@ -1,4 +1,5 @@
 import express from "express";
+import { apiRateLimit } from "../middleware/security.js";
 import pool from "../config/database.js";
 import { requireRole, verifyToken } from "../middleware/auth.js";
 import { logActivity } from "../services/activity.js";
@@ -6,6 +7,7 @@ import { removeStoredUpload } from "../services/storage.js";
 import { paginatedResponse, paginationFromRequest } from "../utils/pagination.js";
 
 const router = express.Router();
+router.use(apiRateLimit);
 router.use(verifyToken);
 
 function positiveId(value) {

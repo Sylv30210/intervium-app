@@ -1,8 +1,10 @@
 import express from "express";
+import { apiRateLimit } from "../middleware/security.js";
 import pool from "../config/database.js";
 import { verifyToken } from "../middleware/auth.js";
 
 const router = express.Router();
+router.use(apiRateLimit);
 router.use(verifyToken);
 
 router.get("/", async (req, res) => {

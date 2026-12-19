@@ -1,8 +1,10 @@
 import express from "express";
+import { apiRateLimit } from "../middleware/security.js";
 import pool from "../config/database.js";
 import { verifyToken } from "../middleware/auth.js";
 
 const router = express.Router();
+router.use(apiRateLimit);
 router.use(verifyToken);
 const visibility = `(entreprise_id = $1::BIGINT AND (utilisateur_id = $2::BIGINT OR (utilisateur_id IS NULL AND role_cible = $3::TEXT)))`;
 

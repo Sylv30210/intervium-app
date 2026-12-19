@@ -1,4 +1,5 @@
 import express from "express";
+import { apiRateLimit } from "../middleware/security.js";
 import pool from "../config/database.js";
 import { requireRole, verifyToken } from "../middleware/auth.js";
 import { createNotification, logActivity } from "../services/activity.js";
@@ -10,6 +11,7 @@ import { defaultEmailMessage, defaultEmailSubject, emailTemplateVariables, rende
 import { paginatedResponse, paginationFromRequest } from "../utils/pagination.js";
 
 const router = express.Router();
+router.use(apiRateLimit);
 router.use(verifyToken);
 
 const STATUS_ALIASES = new Map([
@@ -702,8 +704,15 @@ router.post("/:id/email", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res)
         return res.json({ sent: true, recipients, admin_copies: adminBcc.length });
     } catch (error) {
         console.error("Échec de l’envoi du rapport", { code: String(error?.message || "EMAIL_ERROR").slice(0, 80) });
-        const status = error.message === "EMAIL_RATE_LIMIT" ? 429 : error.message === "EMAIL_CONNECTION_NOT_FOUND" ? 409 : 502;
-        return res.status(status).json({ error: error.publicMessage || (status === 429 ? "Limite d’envoi atteinte. Réessayez plus tard." : status === 409 ? "Connectez d’abord un compte e-mail." : "Impossible d’envoyer le rapport par e-mail.") });
+        const status = error.message === "EMAIL_RATE_LIMIT" ? 429 : error.message === "EMAIL_CONNECTION_NOT_FOUND" ? 409 : error.message === "EMAIL_SENDING_DISABLED" ? 403 : 502;
+        const errorMessage = status === 429
+            ? "Limite d’envoi atteinte. Réessayez plus tard."
+            : status === 409
+                ? "Connectez d’abord un compte e-mail."
+                : status === 403
+                    ? "L’envoi d’e-mails est désactivé dans cet environnement."
+                    : "Impossible d’envoyer le rapport par e-mail.";
+        return res.status(status).json({ error: error.publicMessage || errorMessage });
     }
 });
 

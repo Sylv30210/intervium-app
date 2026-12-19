@@ -16,7 +16,7 @@ process.env.DB_PASSWORD ||= "test";
 process.env.DB_NAME ||= "test";
 
 const { encryptCredential, decryptCredential } = await import("../services/email-crypto.js");
-const { publicConnection, safeEmailError, ownedConnection } = await import("../services/email-connections.js");
+const { publicConnection, safeEmailError, ownedConnection, saveSmtpConnection } = await import("../services/email-connections.js");
 const { googleAuthorizationUrl, verifyGoogleState } = await import("../services/google.js");
 const { microsoftAuthorizationUrl, microsoftAccessToken, verifyMicrosoftState } = await import("../services/microsoft.js");
 const { default: pool } = await import("../config/database.js");
@@ -76,6 +76,24 @@ test("le renouvellement Microsoft remplace les jetons chiffrés", async (t) => {
 test("les erreurs SMTP sont rendues compréhensibles sans message fournisseur", () => {
     assert.deepEqual(safeEmailError({ code: "EAUTH", message: "password hunter2 rejected" }), { code: "AUTHENTICATION_FAILED", message: "Identifiants incorrects ou mot de passe d’application requis." });
     assert.doesNotMatch(safeEmailError({ code: "EAUTH", message: "password hunter2 rejected" }).message, /hunter2/);
+});
+
+test("la validation SMTP accepte 254 caractères et refuse 255", async () => {
+    const user = { id: 1, entreprise_id: 2 };
+    const configuration = { smtp_port: 465, smtp_security: "TLS", smtp_host: "" };
+    const email254 = `${"a".repeat(64)}@${["b".repeat(61), "c".repeat(61), "d".repeat(61), "com"].join(".")}`;
+    const email255 = `${"a".repeat(64)}@${["b".repeat(62), "c".repeat(61), "d".repeat(61), "com"].join(".")}`;
+    assert.equal(email254.length, 254);
+    assert.equal(email255.length, 255);
+
+    await assert.rejects(
+        saveSmtpConnection(user, { ...configuration, email: email254 }),
+        /SMTP_HOST_INVALID/
+    );
+    await assert.rejects(
+        saveSmtpConnection(user, { ...configuration, email: email255 }),
+        /SMTP_CONFIGURATION_INVALID/
+    );
 });
 
 test("la lecture d’une connexion est bornée à l’utilisateur et à l’entreprise", async (t) => {

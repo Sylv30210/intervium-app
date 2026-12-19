@@ -1,9 +1,11 @@
 import express from "express";
+import { apiRateLimit } from "../middleware/security.js";
 import pool from "../config/database.js";
 import { requireRole, verifyToken } from "../middleware/auth.js";
 import { logActivity } from "../services/activity.js";
 
 const router = express.Router();
+router.use(apiRateLimit);
 router.use(verifyToken, requireRole(["ADMIN"]));
 
 const TYPES = new Set(["DEVIS", "FACTURE", "AVOIR"]);

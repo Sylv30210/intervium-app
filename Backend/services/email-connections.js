@@ -5,6 +5,7 @@ import pool from "../config/database.js";
 import { SMTP_PROVIDERS } from "../config/smtp-providers.js";
 import { decryptCredential, encryptCredential } from "./email-crypto.js";
 
+const MAX_EMAIL_LENGTH = 254;
 const EMAIL = /^[^\s@\r\n]+@[^\s@\r\n]+\.[^\s@\r\n]+$/;
 const SAFE_HOST = /^(?=.{1,253}$)(?!-)[a-z0-9.-]+(?<!-)$/i;
 
@@ -62,7 +63,7 @@ export async function saveSmtpConnection(user, body, existingId = null) {
     const port = Number(body.smtp_port);
     const security = ["TLS", "STARTTLS", "NONE"].includes(body.smtp_security) ? body.smtp_security : "";
     const authRequired = body.smtp_auth_required !== false;
-    if (!EMAIL.test(email) || !Number.isInteger(port) || port < 1 || port > 65535 || !security) throw new Error("SMTP_CONFIGURATION_INVALID");
+    if (email.length > MAX_EMAIL_LENGTH || !EMAIL.test(email) || !Number.isInteger(port) || port < 1 || port > 65535 || !security) throw new Error("SMTP_CONFIGURATION_INVALID");
     if (security === "NONE" && process.env.NODE_ENV === "production") throw new Error("SMTP_PLAINTEXT_FORBIDDEN");
     const host = await validateSmtpHost(body.smtp_host);
     if (authRequired && (!username || (!body.smtp_password && !existingId))) throw new Error("SMTP_CREDENTIALS_REQUIRED");

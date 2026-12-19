@@ -59,24 +59,28 @@ services:
         value: "false"
   - type: web
     name: intervium-staging
+    branch: dev
     runtime: node
     plan: free
     region: frankfurt
     buildCommand: cd Backend && npm ci --omit=dev
     startCommand: cd Backend && npm start
     healthCheckPath: /api/health
-    autoDeployTrigger: checksPass
+    autoDeployTrigger: off
     envVars:
       - key: NODE_ENV
         value: production
+      # Use a separate Neon test project/database; never copy production URLs.
       - key: DATABASE_URL
         sync: false
       - key: MIGRATION_DATABASE_URL
         sync: false
+      # Render generates a value independently for this service.
       - key: JWT_SECRET
         generateValue: true
       - key: STORAGE_DRIVER
         value: cloudinary
+      # Configure staging-only Cloudinary credentials and encryption keys.
       - key: CLOUDINARY_URL
         sync: false
       - key: PUBLIC_REGISTRATION_ENABLED
@@ -106,7 +110,9 @@ services:
       - key: MICROSOFT_REDIRECT_URI
         sync: false
       - key: GMAIL_SENDING_ENABLED
-        value: "true"
+        value: "false"
+      - key: EMAIL_SENDING_ENABLED
+        value: "false"
       - key: APP_ENV
         value: staging
       - key: NEON_BACKUPS_CONFIRMED

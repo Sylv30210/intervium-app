@@ -1,7 +1,25 @@
+import crypto from "node:crypto";
+import pool from "../config/database.js";
+import { rateLimitSessionIdentity } from "./auth.js";
+
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 function normalizedOrigins(value = "") {
     return value.split(",").map((origin) => origin.trim()).filter(Boolean);
+}
+
+function authenticatedRateLimitIdentity(req) {
+    const user = req.user || rateLimitSessionIdentity(req);
+    if (user && Number.isSafeInteger(user.id) && Number.isSafeInteger(user.entreprise_id)) {
+        return `user:${user.entreprise_id}:${user.id}`;
+    }
+    return null;
+}
+
+function rateLimitIdentity(req) {
+    const authenticatedIdentity = authenticatedRateLimitIdentity(req);
+    if (authenticatedIdentity) return authenticatedIdentity;
+    return req.ip || req.socket.remoteAddress || "unknown";
 }
 
 export function verifyRequestOrigin(req, res, next) {
@@ -31,15 +49,21 @@ export function verifyRequestOrigin(req, res, next) {
     return next();
 }
 
-export function createPersistentRateLimiter({ name, windowMs, max, message }) {
-    if (!name || !Number.isFinite(windowMs) || !Number.isFinite(max)) {
+export function createPersistentRateLimiter({
+    name,
+    windowMs,
+    max,
+    message,
+    keyGenerator = rateLimitIdentity,
+}) {
+    if (!name || !Number.isFinite(windowMs) || !Number.isFinite(max) || typeof keyGenerator !== "function") {
         throw new TypeError("Configuration de rate limiter persistante invalide.");
     }
     return async (req, res, next) => {
-        const identity = req.ip || req.socket.remoteAddress || "unknown";
-        const digest = crypto.createHash("sha256").update(identity).digest("hex");
-        const key = `${name}:${digest}`;
         try {
+            const identity = keyGenerator(req);
+            const digest = crypto.createHash("sha256").update(identity).digest("hex");
+            const key = `${name}:${digest}`;
             const result = await pool.query(
                 `INSERT INTO rate_limits (limiter_key, request_count, reset_at)
                  VALUES ($1, 1, NOW() + ($2::bigint * INTERVAL '1 millisecond'))
@@ -66,5 +90,57 @@ export function createPersistentRateLimiter({ name, windowMs, max, message }) {
         }
     };
 }
-import crypto from "node:crypto";
-import pool from "../config/database.js";
+
+export function createInMemoryRateLimiter({ windowMs, max, message }) {
+    if (!Number.isFinite(windowMs) || !Number.isFinite(max)) {
+        throw new TypeError("Configuration de rate limiter mémoire invalide.");
+    }
+
+    const counters = new Map();
+    const maxEntries = 10_000;
+    let nextCleanup = Date.now() + Math.min(windowMs, 60_000);
+
+    return (req, res, next) => {
+        const now = Date.now();
+        if (now >= nextCleanup) {
+            for (const [identity, entry] of counters) {
+                if (entry.resetAt <= now) counters.delete(identity);
+            }
+            nextCleanup = now + Math.min(windowMs, 60_000);
+        }
+
+        const identity = req.ip || req.socket.remoteAddress || "unknown";
+        let entry = counters.get(identity);
+        if (!entry || entry.resetAt <= now) {
+            if (counters.size >= maxEntries) {
+                const oldestIdentity = counters.keys().next().value;
+                if (oldestIdentity !== undefined) counters.delete(oldestIdentity);
+            }
+            entry = { count: 0, resetAt: now + windowMs };
+            counters.set(identity, entry);
+        } else {
+            counters.delete(identity);
+            counters.set(identity, entry);
+        }
+
+        entry.count += 1;
+        const resetSeconds = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+        res.set("RateLimit-Limit", String(max));
+        res.set("RateLimit-Remaining", String(Math.max(0, max - entry.count)));
+        res.set("RateLimit-Reset", String(Math.ceil(entry.resetAt / 1000)));
+        if (entry.count > max) {
+            res.set("Retry-After", String(resetSeconds));
+            return res.status(429).json({ error: message });
+        }
+        return next();
+    };
+}
+
+export const apiRateLimit = createPersistentRateLimiter({
+    name: "api",
+    windowMs: 15 * 60 * 1000,
+    max: 6000,
+    message: "Trop de requêtes. Réessayez dans quelques minutes.",
+    keyGenerator: (req) => authenticatedRateLimitIdentity(req)
+        || `ip:${req.ip || req.socket.remoteAddress || "unknown"}`,
+});

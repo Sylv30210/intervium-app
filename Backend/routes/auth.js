@@ -5,11 +5,12 @@ import pool from "../config/database.js";
 import { COOKIE_NAME, optionalAuth, requireRole, verifyToken } from "../middleware/auth.js";
 import { logActivity } from "../services/activity.js";
 import { removeStoredUpload } from "../services/storage.js";
-import { createPersistentRateLimiter } from "../middleware/security.js";
+import { apiRateLimit, createPersistentRateLimiter } from "../middleware/security.js";
 import { verify as verifyTotp } from "otplib";
 import { decryptSecret } from "../services/secret-box.js";
 
 const router = express.Router();
+router.use(apiRateLimit);
 const SESSION_DURATION_MS = 24 * 60 * 60 * 1000;
 const SUPPORT_DURATION_SECONDS = 30 * 60;
 const SUPPORT_WRITE_SECONDS = 10 * 60;
@@ -613,7 +614,7 @@ router.patch("/users/:id", verifyToken, requireRole(["ADMIN"]), async (req, res)
 router.patch("/users/:id/email", verifyToken, requireRole(["ADMIN"]), async (req, res) => {
     const id = Number(req.params.id);
     const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
-    if (!Number.isSafeInteger(id) || id <= 0 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Adresse email invalide." });
+    if (!Number.isSafeInteger(id) || id <= 0 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Adresse email invalide." });
     try {
         const result = await pool.query(
             `UPDATE utilisateurs SET email=$1, updated_at=NOW()

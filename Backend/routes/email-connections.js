@@ -1,4 +1,5 @@
 import express from "express";
+import { apiRateLimit } from "../middleware/security.js";
 import pool from "../config/database.js";
 import { verifyToken } from "../middleware/auth.js";
 import { publicSmtpProviders } from "../config/smtp-providers.js";
@@ -9,6 +10,7 @@ import { accessTokenFor, disconnectGoogle, googleAuthorizationUrl, googleConfigu
 import { frontendOriginForRequest, safeFrontendRedirect } from "../utils/frontend-origin.js";
 
 const router = express.Router();
+router.use(apiRateLimit);
 function appUrl() { return String(process.env.APP_URL || "http://localhost:5000").replace(/\/$/, ""); }
 function errorStatus(error) {
     if (["SMTP_CONFIGURATION_INVALID","SMTP_CREDENTIALS_REQUIRED","SMTP_HOST_INVALID","SMTP_PLAINTEXT_FORBIDDEN"].includes(error.message)) return 400;

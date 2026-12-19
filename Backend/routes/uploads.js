@@ -1,4 +1,5 @@
 import express from "express";
+import { apiRateLimit } from "../middleware/security.js";
 import multer from "multer";
 import pool from "../config/database.js";
 import { requireRole, verifyToken } from "../middleware/auth.js";
@@ -13,6 +14,7 @@ import {
 } from "../services/storage.js";
 
 const router = express.Router();
+router.use(apiRateLimit);
 const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 class UnsupportedImageTypeError extends Error {

@@ -55,6 +55,10 @@ function microsoftPayload(message) {
 }
 
 export async function sendEmail({ user, connectionId, ...input }) {
+    const sendingEnabled = process.env.EMAIL_SENDING_ENABLED === undefined
+        || process.env.EMAIL_SENDING_ENABLED.trim().toLowerCase() === "true";
+    if (!sendingEnabled) throw new Error("EMAIL_SENDING_DISABLED");
+
     const message = validateMessage(input);
     await enforceRateLimit(user, message.to.length + message.cc.length + message.bcc.length);
     const connection = await selectedConnection(user, connectionId);

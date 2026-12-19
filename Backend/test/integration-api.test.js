@@ -2,10 +2,36 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RUN_INTEGRATION_TESTS !== "true" }, async (t) => {
-    const [{ default: request }, { default: bcrypt }, { runMigrations }, { app }, { default: pool }, { default: sharp }] = await Promise.all([
-        import("supertest"), import("bcryptjs"), import("../database/migrate.js"), import("../server.js"), import("../config/database.js"), import("sharp"),
+    const [{ default: request }, { default: bcrypt }, { runMigrations }, { app }, { default: pool }, { default: sharp }, { createPersistentRateLimiter }] = await Promise.all([
+        import("supertest"), import("bcryptjs"), import("../database/migrate.js"), import("../server.js"), import("../config/database.js"), import("sharp"), import("../middleware/security.js"),
     ]);
     await runMigrations();
+    const limiterName = `integration-${Date.now()}-${Math.random()}`;
+    const limiterOptions = { name: limiterName, windowMs: 60_000, max: 12, message: "Trop de requêtes." };
+    const limiterA = createPersistentRateLimiter(limiterOptions);
+    const limiterB = createPersistentRateLimiter(limiterOptions);
+    const originalRandom = Math.random;
+    Math.random = () => 1;
+    try {
+        let allowed = 0;
+        let limited = 0;
+        await Promise.all(Array.from({ length: 30 }, (_, index) => {
+            const limiter = index % 2 ? limiterA : limiterB;
+            const res = {
+                set() { return this; },
+                status(code) { this.statusCode = code; return this; },
+                json() { return this; },
+            };
+            return limiter({ ip: "192.0.2.240", socket: {} }, res, () => { allowed += 1; })
+                .then(() => { if (res.statusCode === 429) limited += 1; });
+        }));
+        assert.equal(allowed, 12);
+        assert.equal(limited, 18);
+    } finally {
+        Math.random = originalRandom;
+        await pool.query("DELETE FROM rate_limits WHERE limiter_key LIKE $1", [`${limiterName}:%`]);
+    }
+
     const password = "Integration-Test-Password-42!";
     const hash = await bcrypt.hash(password, 4);
     const firstCompany = await pool.query("INSERT INTO entreprises(nom) VALUES('Tenant A') RETURNING id");

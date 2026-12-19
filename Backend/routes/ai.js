@@ -1,9 +1,11 @@
 import express from "express";
+import { apiRateLimit } from "../middleware/security.js";
 import pool from "../config/database.js";
 import { verifyToken } from "../middleware/auth.js";
 import { AiServiceError, aiModelName, generateAiReply } from "../services/ai.js";
 
 const router = express.Router();
+router.use(apiRateLimit);
 const MAX_MESSAGE_LENGTH = 4_000;
 const MAX_HISTORY_MESSAGES = 100;
 

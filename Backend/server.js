@@ -25,7 +25,7 @@ import { ensureUploadDirectories } from "./services/storage.js";
 import pool from "./config/database.js";
 import { runMigrations } from "./database/migrate.js";
 import { verifyToken } from "./middleware/auth.js";
-import { createPersistentRateLimiter, verifyRequestOrigin } from "./middleware/security.js";
+import { apiRateLimit, createInMemoryRateLimiter, createPersistentRateLimiter, verifyRequestOrigin } from "./middleware/security.js";
 import { requestContext } from "./middleware/observability.js";
 
 const app = express();
@@ -92,6 +92,7 @@ const uploadRateLimit = createPersistentRateLimiter({ name: "uploads", windowMs:
 const documentRateLimit = createPersistentRateLimiter({ name: "documents", windowMs: 15 * 60 * 1000, max: 60, message: "Trop de générations ou d'envois de documents." });
 const searchRateLimit = createPersistentRateLimiter({ name: "search", windowMs: 60 * 1000, max: 90, message: "Trop de recherches. Réessayez dans une minute." });
 const aiRateLimit = createPersistentRateLimiter({ name: "ai", windowMs: 60 * 1000, max: 20, message: "Trop de messages envoyés à Intervium AI. Réessayez dans une minute." });
+const staticRateLimit = createInMemoryRateLimiter({ windowMs: 15 * 60 * 1000, max: 6000, message: "Trop de requêtes. Réessayez dans quelques minutes." });
 
 async function authorizeLocalMedia(req, res, next) {
     const match = req.path.match(/^\/(photos|signatures|logos)\/([a-zA-Z0-9._-]+)$/);
@@ -130,6 +131,7 @@ app.use(
         res.set("Cache-Control", "no-store, private");
         next();
     },
+    apiRateLimit,
     verifyToken,
     authorizeLocalMedia,
     express.static(UPLOADS_DIRECTORY, { fallthrough: false, dotfiles: "deny", index: false })
@@ -155,10 +157,14 @@ app.use("/api/email-connections", emailConnections);
 app.use("/api/admin", admin);
 app.use("/api/ai", aiRateLimit, ai);
 
-app.get("/sw.js", (_req, res) => {
+app.get("/sw.js", staticRateLimit, (_req, res) => {
     res.set("Cache-Control", "no-cache, no-store, must-revalidate");
     res.set("Service-Worker-Allowed", "/");
     res.sendFile(path.join(frontendDirectory, "sw.js"));
+});
+app.get("/", staticRateLimit, (_req, res) => {
+    res.set("Cache-Control", "no-cache");
+    res.sendFile(path.join(frontendDirectory, "index.html"));
 });
 app.use(
     express.static(frontendDirectory, {
@@ -169,7 +175,6 @@ app.use(
         },
     })
 );
-app.get("/", (_req, res) => res.sendFile(path.join(frontendDirectory, "index.html")));
 
 app.use((error, req, res, _next) => {
     if (error?.type === "entity.parse.failed") {
