@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import path from "node:path";
 import PDFDocument from "pdfkit";
 import sharp from "sharp";
+import emojiParserPackage from "twemoji-parser";
 import { UPLOADS_DIRECTORY } from "../config/cloud.js";
 
 const BLUE = "#1d4ed8";
@@ -46,6 +48,109 @@ async function signatureAsset(publicUrl) {
     const trimmedBuffer = await sharp(buffer).trim({ threshold: 10 }).png().toBuffer();
     const metadata = await sharp(trimmedBuffer).metadata();
     return { buffer: trimmedBuffer, layout: signatureFrameLayout(metadata.width, metadata.height) };
+}
+
+const emojiAssetCache = new Map();
+const parseEmojiMatches = emojiParserPackage.parse || emojiParserPackage.default?.parse || emojiParserPackage;
+const emojiAssetDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "node_modules", "@twemoji", "svg");
+
+function emojiCodePoint(match) {
+    const code = String(match.url || "").split("/").pop()?.replace(/\.svg$/, "");
+    return code || null;
+}
+
+export async function prepareEmojiAssets(textSources) {
+    const texts = Array.isArray(textSources) ? textSources : [textSources];
+    const codePoints = new Set();
+    for (const source of texts) {
+        if (typeof source !== "string" || !source) continue;
+        for (const match of parseEmojiMatches(source)) {
+            const code = emojiCodePoint(match);
+            if (code) codePoints.add(code);
+        }
+    }
+    await Promise.all([...codePoints].map(async (code) => {
+        if (emojiAssetCache.has(code)) return;
+        try {
+            const svg = await readFile(path.join(emojiAssetDirectory, `${code}.svg`));
+            const png = await sharp(svg).resize(96, 96, { fit: "contain", background: { r: 255, g: 255, b: 255, alpha: 0 } }).png().toBuffer();
+            emojiAssetCache.set(code, png);
+        } catch {
+            emojiAssetCache.set(code, null);
+        }
+    }));
+}
+
+export function drawMixedText(doc, text, x, y, width, size = 10.5, fontName = "Helvetica", color = DARK) {
+    const source = String(text ?? "");
+    if (!source) return y;
+    const matches = parseEmojiMatches(source);
+    if (!matches.length) {
+        doc.font(fontName).fontSize(size).fillColor(color).text(source, x, y, { width, lineGap: 2 });
+        return doc.y;
+    }
+
+    doc.font(fontName).fontSize(size).fillColor(color);
+    const emojiSize = Math.max(size, 12);
+    let cursorX = x;
+    let cursorY = y;
+    let cursorIndex = 0;
+
+    const nextLine = (height) => {
+        cursorX = x;
+        cursorY += height;
+    };
+    for (const match of matches) {
+        const plain = source.slice(cursorIndex, match.indices[0]);
+        const words = plain.split(/(\s+)/);
+        for (const word of words) {
+            if (!word) continue;
+            if (word === "\n") {
+                nextLine(emojiSize * 1.25);
+                continue;
+            }
+            if (/\s/.test(word)) {
+                const measured = doc.widthOfString(word);
+                if (cursorX + measured > x + width) nextLine(emojiSize * 1.25);
+                else {
+                    doc.text(word, cursorX, cursorY, { width: measured + 1, lineBreak: false });
+                    cursorX += measured;
+                }
+                continue;
+            }
+            const measured = doc.widthOfString(word);
+            if (cursorX + measured > x + width && cursorX > x) nextLine(emojiSize * 1.25);
+            doc.text(word, cursorX, cursorY, { width: measured + 1, lineBreak: false });
+            cursorX += measured;
+        }
+
+        const code = emojiCodePoint(match);
+        const emoji = code ? emojiAssetCache.get(code) : null;
+        if (emoji) {
+            if (cursorX + emojiSize > x + width) nextLine(emojiSize * 1.25);
+            doc.image(emoji, cursorX, cursorY - 1, { width: emojiSize, height: emojiSize });
+            cursorX += emojiSize + 1;
+        } else {
+            doc.text(match.text, cursorX, cursorY, { width: emojiSize, lineBreak: false });
+            cursorX += emojiSize;
+        }
+        cursorIndex = match.indices[1];
+    }
+
+    const plain = source.slice(cursorIndex);
+    for (const word of plain.split(/(\s+)/)) {
+        if (!word) continue;
+        if (word === "\n") {
+            nextLine(emojiSize * 1.25);
+            continue;
+        }
+        const measured = doc.widthOfString(word);
+        if (cursorX + measured > x + width && cursorX > x) nextLine(emojiSize * 1.25);
+        doc.text(word, cursorX, cursorY, { width: measured + 1, lineBreak: false });
+        cursorX += measured;
+    }
+    doc.y = cursorY + emojiSize + 4;
+    return doc.y;
 }
 
 export function interventionPdfFilename(intervention) {
@@ -211,8 +316,7 @@ export function pdfFieldTitleBox(textHeight, titleStyle = pdfFieldTitleStyle()) 
 function reportField(doc, label, value, showLabel = true, x = 48, width = doc.page.width - 96, titleStyle = pdfFieldTitleStyle()) {
     ensureSpace(doc, showLabel ? 42 : 28);
     if (showLabel) fieldLabel(doc, label, x, width, titleStyle);
-    doc.font("Helvetica").fontSize(10.5).fillColor(DARK)
-        .text(value || "-", x, doc.y, { width, lineGap: 3 });
+    drawMixedText(doc, value || "-", x, doc.y, width, 10.5);
     doc.moveDown(0.45);
     doc.x = 48;
 }
@@ -228,8 +332,7 @@ function fieldLabel(doc, label, x = 48, width = doc.page.width - 96, titleStyle 
         doc.roundedRect(x - 2, boxY, width + 4, height, 2).fill(titleStyle.backgroundColor);
         doc.restore();
     }
-    doc.font(fieldTitleFont(titleStyle)).fontSize(titleStyle.size).fillColor(titleStyle.color)
-        .text(title, x, boxY + textOffsetY, { width, underline: titleStyle.underline });
+    drawMixedText(doc, title, x, boxY + textOffsetY, width, titleStyle.size, fieldTitleFont(titleStyle), titleStyle.color);
     doc.y = boxY + height + gapAfter;
 }
 
@@ -368,7 +471,7 @@ function reportTable(doc, section, rows, titleStyle = pdfFieldTitleStyle()) {
         texts.forEach((text, index) => {
             const columnWidth = widths[index];
             doc.rect(cursorX, y, columnWidth, height).strokeColor(LIGHT).stroke();
-            doc.text(text || "-", cursorX + 5, y + 5, { width: columnWidth - 10, align: columns[index].align || "left" });
+            drawMixedText(doc, text || "-", cursorX + 5, y + 5, columnWidth - 10, 8.5, header ? "Helvetica-Bold" : "Helvetica", DARK);
             cursorX += columnWidth;
         });
         doc.x = 48;
@@ -417,6 +520,14 @@ export async function generateInterventionPdf({ intervention, equipments, photos
     const margin = Math.min(90, Math.max(24, Number(pdfConfig.margin) || 48));
     const templateSections = Array.isArray(intervention.modele_rapport_sections) ? intervention.modele_rapport_sections : [];
     const templateData = intervention.donnees_rapport && typeof intervention.donnees_rapport === "object" ? intervention.donnees_rapport : {};
+    await prepareEmojiAssets([
+        JSON.stringify(templateData),
+        JSON.stringify(intervention.titre || ""),
+        JSON.stringify(intervention.description || ""),
+        JSON.stringify(intervention.compte_rendu || ""),
+        JSON.stringify(intervention.adresse_chantier || ""),
+        JSON.stringify(templateSections),
+    ]);
     const templateSignatures = new Map((await Promise.all(templateSections
         .filter((section) => ["signature", "electronic_signature", "technician_signature"].includes(section.type))
         .map(async (section) => [
