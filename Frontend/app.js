@@ -3304,15 +3304,15 @@ function animatePageTitle() {
 function bindNotificationSwipe(list) {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     list.querySelectorAll(".notification-item").forEach((item) => {
-        let startX = 0;
-        let startY = 0;
+        let startX = null;
+        let startY = null;
         item.addEventListener("pointerdown", (event) => {
             if (event.pointerType !== "touch") return;
             startX = event.clientX;
             startY = event.clientY;
         }, { passive: true });
         item.addEventListener("pointerup", (event) => {
-            if (event.pointerType !== "touch" || !startX) return;
+            if (event.pointerType !== "touch" || startX === null) return;
             const deltaX = event.clientX - startX;
             const deltaY = event.clientY - startY;
             if (Math.abs(deltaX) > Math.abs(deltaY) && deltaX < -42) {
@@ -3321,8 +3321,8 @@ function bindNotificationSwipe(list) {
             } else if (deltaX > 35) {
                 item.classList.remove("is-swipe-revealed");
             }
-            startX = 0;
-            startY = 0;
+            startX = null;
+            startY = null;
         }, { passive: true });
     });
 }
