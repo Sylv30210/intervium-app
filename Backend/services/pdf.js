@@ -319,9 +319,11 @@ export function pdfFieldTitleBox(textHeight, titleStyle = pdfFieldTitleStyle()) 
 }
 
 function reportField(doc, label, value, showLabel = true, x = 48, width = doc.page.width - 96, titleStyle = pdfFieldTitleStyle()) {
+    const text = String(value ?? "").trim();
+    if (!text) return;
     ensureSpace(doc, showLabel ? 42 : 28);
     if (showLabel) fieldLabel(doc, label, x, width, titleStyle);
-    drawMixedText(doc, value || "-", x, doc.y, width, 10.5);
+    drawMixedText(doc, text, x, doc.y, width, 10.5);
     doc.moveDown(0.45);
     doc.x = 48;
 }
@@ -352,8 +354,6 @@ function reportCheckboxField(doc, label, values, showLabel = true, x = 48, width
     ensureSpace(doc, (showLabel ? 20 : 0) + Math.max(1, entries.length) * 16 + 12);
     if (showLabel) fieldLabel(doc, label, x, width, titleStyle);
     if (!entries.length) {
-        doc.font("Helvetica").fontSize(10.5).fillColor(DARK).text("-", x, doc.y, { width, lineGap: 3 });
-        doc.moveDown(0.45);
         doc.x = 48;
         return;
     }
@@ -369,12 +369,12 @@ function reportCheckboxField(doc, label, values, showLabel = true, x = 48, width
 
 export function reportValue(section, rawValue) {
     if (rawValue === undefined || rawValue === null || rawValue === "") {
-        return section.defaultValue || "-";
+        return section.defaultValue || "";
     }
     if (typeof rawValue === "boolean") return rawValue ? "Oui" : "Non";
     if (Array.isArray(rawValue)) {
         const values = rawValue.map((entry) => String(entry)).filter(Boolean);
-        if (!values.length) return "-";
+        if (!values.length) return "";
         if (section.listMode === "checkboxes" || section.type === "checkbox") {
             return values.map((entry) => `${section.showCheckmark ? "√ " : ""}${entry}`).join("\n");
         }
@@ -442,6 +442,11 @@ function reportSignatureLabel(doc, label, showLabel = true, x = 48, width = doc.
 }
 
 function reportFieldValue(section, rawValue, equipment) {
+    if (section.type === "planned_object" || section.type === "site_address") return String(rawValue || "");
+    if (section.type === "scheduled_date") {
+        const date = new Date(`${String(rawValue || "").slice(0, 10)}T12:00:00`);
+        return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("fr-FR").format(date);
+    }
     if (section.type !== "equipment") return reportValue(section, rawValue);
     return equipment
         ? [equipment.type, equipment.marque, equipment.modele, equipment.numero_serie && `N° ${equipment.numero_serie}`, equipment.annee_installation && `Année ${equipment.annee_installation}`].filter(Boolean).join(" - ")
@@ -608,6 +613,12 @@ export async function generateInterventionPdf({ intervention, equipments, photos
                     doc.addPage();
                     continue;
                 }
+                if (field.type === "spacer") {
+                    const spacerHeight = field.width === "half" ? 28 : 42;
+                    ensureSpace(doc, spacerHeight);
+                    doc.y += spacerHeight;
+                    continue;
+                }
                 if (field.type === "title") {
                     sectionTitle(doc, field.label || "Section");
                     continue;
@@ -637,7 +648,12 @@ export async function generateInterventionPdf({ intervention, equipments, photos
                     renderPhotoBlock(field, photosBySection.get(field) || []);
                     continue;
                 }
-                const rawValue = templateData[field.key];
+                const automaticValues = {
+                    planned_object: intervention.travaux_demandes || intervention.titre || "",
+                    site_address: intervention.adresse_chantier || "",
+                    scheduled_date: intervention.date_intervention || "",
+                };
+                const rawValue = Object.hasOwn(automaticValues, field.type) ? automaticValues[field.type] : templateData[field.key];
                 if (["table", "price_table"].includes(field.type)) {
                     reportTable(doc, field, rawValue, fieldTitleStyle);
                     continue;
