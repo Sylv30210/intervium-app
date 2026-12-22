@@ -700,7 +700,7 @@ function renderDashboard() {
         ? "Retrouvez rapidement vos derniers comptes rendus."
         : showingUpcoming ? "Les interventions prévues dans les prochains jours." : "Les dernières interventions enregistrées.";
     const quickActions = isClient
-        ? `<a class="dashboard-secondary-action" href="#interventions" data-quick-view="interventions">${icon("file-text")} Voir tous mes rapports</a>`
+        ? `<button class="dashboard-secondary-action" type="button" data-quick-view="interventions">${icon("file-text")} Voir tous mes rapports</button>`
         : `<div class="dashboard-actions"><button class="primary dashboard-primary-action" data-quick-action="intervention" type="button">${icon("plus")} Nouvelle intervention</button><button class="secondary dashboard-secondary-action" data-quick-view="planning" type="button">${icon("calendar")} Planning</button></div>`;
     const listContent = displayedItems.length
         ? `<div class="dashboard-list">${displayedItems.map(({ item, date }) => {
