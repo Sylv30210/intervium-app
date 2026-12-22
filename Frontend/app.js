@@ -187,7 +187,7 @@ function showAuth(mode = "login") {
       <main class="auth"><section class="auth-card">
         ${logoLockup("auth-logo")}<p class="muted">Gestion sécurisée des interventions</p>
         ${registrationAvailable ? `<div class="tabs"><button data-auth-tab="login" class="${mode === "login" ? "active" : ""}">Connexion</button><button data-auth-tab="register" class="${mode === "register" ? "active" : ""}">Créer un compte</button></div>` : ""}
-        <div id="auth-error" class="error hidden"></div>
+        <div id="auth-error" class="error hidden" role="alert" aria-live="assertive"></div>
         <form id="login-form" class="${mode === "login" ? "" : "hidden"}">
           ${field("Email", "email", "email", true, "", "username")}${field("Mot de passe", "password", "password", true, "", "current-password")}${field("Code d’authentification (super-développeur uniquement)", "totp_code", "text", false)}
           <button class="primary wide" type="submit">Se connecter</button>
@@ -204,8 +204,11 @@ function showAuth(mode = "login") {
     });
     const loginForm = document.getElementById("login-form");
     loginForm.addEventListener("submit", handleLogin);
+    bindAuthFieldFeedback(loginForm);
     enablePasswordManagerAutoLogin(loginForm);
-    document.getElementById("register-form")?.addEventListener("submit", handleRegister);
+    const registerForm = document.getElementById("register-form");
+    registerForm?.addEventListener("submit", handleRegister);
+    if (registerForm) bindAuthFieldFeedback(registerForm);
 }
 
 function field(label, name, type = "text", required = false, value = "", autocomplete = "") {
@@ -303,10 +306,50 @@ function logoLockup(extraClass = "") {
     return `<div class="brand-lockup ${extraClass}" aria-label="Intervium">${logoSvg()}<span>Intervium</span></div>`;
 }
 
-function authError(message) {
+function markAuthFieldInvalid(input) {
+    if (!(input instanceof HTMLInputElement)) return;
+    const field = input.closest(".field");
+    if (!field) return;
+    field.classList.add("is-error");
+    input.setAttribute("aria-invalid", "true");
+    input.classList.remove("field-shake");
+    void input.offsetWidth;
+    input.classList.add("field-shake");
+}
+
+function bindAuthFieldFeedback(form) {
+    form.addEventListener("invalid", (event) => markAuthFieldInvalid(event.target), true);
+    form.querySelectorAll("input").forEach((input) => {
+        input.addEventListener("input", () => {
+            input.closest(".field")?.classList.remove("is-error");
+            input.removeAttribute("aria-invalid");
+            input.classList.remove("field-shake");
+            const box = document.getElementById("auth-error");
+            box?.classList.add("hidden");
+            if (box) box.textContent = "";
+        });
+    });
+}
+
+function authError(message, form) {
     const box = document.getElementById("auth-error");
+    if (!box) return;
     box.textContent = message;
     box.classList.remove("hidden");
+
+    const candidates = [...(form?.querySelectorAll("input:not([type=\"hidden\"])") || [])];
+    const normalizedMessage = String(message).toLocaleLowerCase("fr");
+    let invalidFields = candidates.filter((input) => !input.validity.valid);
+    if (!invalidFields.length && /e-?mail|adresse/i.test(normalizedMessage)) {
+        invalidFields = candidates.filter((input) => input.name === "email");
+    }
+    if (!invalidFields.length && /mot de passe|password/i.test(normalizedMessage)) {
+        invalidFields = candidates.filter((input) => input.name === "password");
+    }
+    if (!invalidFields.length) {
+        invalidFields = candidates.filter((input) => ["email", "password"].includes(input.name));
+    }
+    invalidFields.forEach(markAuthFieldInvalid);
 }
 
 function formFromSubmitEvent(event) {
@@ -326,7 +369,7 @@ async function handleLogin(event) {
         try {
             await api("/auth/login", { method: "POST", body: JSON.stringify(values) });
             await initApp();
-        } catch (error) { authError(error.message); }
+        } catch (error) { authError(error.message, form); }
     });
 }
 
