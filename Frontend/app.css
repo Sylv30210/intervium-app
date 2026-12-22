@@ -105,3 +105,23 @@ input:-webkit-autofill{animation:password-manager-autofill .01s both}@keyframes 
 }
 html[data-theme="dark"] .copy-value-button:hover,html.theme-dark .copy-value-button:hover{background:#172e52;color:#bfdbfe}
 html[data-theme="dark"] .copy-value-button.is-copied,html.theme-dark .copy-value-button.is-copied{background:#14532d;color:#bbf7d0}
+
+
+/* Correctifs du menu Paramètres */
+.settings-sidebar button.active{color:#fff}
+.settings-sidebar button:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
+.settings-pane[hidden]{display:none!important}
+.settings-pane:focus{outline:none}
+.settings-sidebar{overscroll-behavior:contain}
+@media(min-width:769px){
+  .settings-layout{min-height:360px}
+  .settings-content-area{scrollbar-gutter:stable}
+}
+@media(max-width:768px){
+  .settings-sidebar{scroll-snap-type:x proximity}
+  .settings-sidebar button{scroll-snap-align:start}
+}
+html[data-theme="dark"] .settings-sidebar button.active,
+html.theme-dark .settings-sidebar button.active{background:#2563eb;color:#fff;box-shadow:0 4px 12px rgba(37,99,235,.28)}
+html[data-theme="glass"] .settings-sidebar button.active,
+html.theme-glass .settings-sidebar button.active{background:#2563eb;color:#fff;box-shadow:0 4px 12px rgba(37,99,235,.25)}
