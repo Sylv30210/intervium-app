@@ -1379,12 +1379,12 @@ function openSettings() {
     const reportSettings = currentEntreprise?.report_settings || {};
     const reportNumberYear = new Date().getFullYear();
     const pwaSettings = isStandaloneMode()
-        ? `<div class="pwa-help"><strong>Intervium est installée</strong><p>L'application fonctionne actuellement en mode autonome.</p></div>`
+        ? `<div class="pwa-help" data-settings-section="app"><strong>Intervium est installée</strong><p>L'application fonctionne actuellement en mode autonome.</p></div>`
         : isIosDevice()
-          ? `<div class="pwa-help"><strong>Installer sur iPhone ou iPad</strong><p>Dans Safari, touchez Partager puis « Ajouter à l'écran d'accueil ».</p></div>`
-          : `<div class="pwa-help"><strong>Application installable</strong><p>Installez Intervium pour l'ouvrir comme une application.</p><button class="primary install-button" type="button" data-install-app hidden>Installer Intervium</button></div>`;
+          ? `<div class="pwa-help" data-settings-section="app"><strong>Installer sur iPhone ou iPad</strong><p>Dans Safari, touchez Partager puis « Ajouter à l'écran d'accueil ».</p></div>`
+          : `<div class="pwa-help" data-settings-section="app"><strong>Application installable</strong><p>Installez Intervium pour l'ouvrir comme une application.</p><button class="primary install-button" type="button" data-install-app hidden>Installer Intervium</button></div>`;
     const companySettings = currentUser.role === "ADMIN" ? `
-        <form id="company-report-settings" class="company-branding">
+        <form id="company-report-settings" class="company-branding" data-settings-section="company">
           <div class="panel-head"><div><h2>Identité des rapports PDF</h2><p class="muted">Ces informations remplacent entièrement la marque Intervium dans vos documents.</p></div></div>
           <div class="company-logo-preview">${currentEntreprise?.logo_url ? `<img src="${companyLogoSourceUrl()}" alt="Logo actuel de l’entreprise">` : `<span class="muted">Aucun logo d’entreprise</span>`}</div>
           ${fileUpload({ id: "company-logo-file", name: "logo", label: "Logo de l’entreprise", help: "PNG, JPEG ou WebP", accept: "image/png,image/jpeg,image/webp", maxMb: 5 })}
@@ -1402,9 +1402,9 @@ function openSettings() {
           <div class="field"><label><input name="show_intervium" type="checkbox" ${reportSettings.show_intervium ? "checked" : ""}> Afficher discrètement « Généré avec Intervium »</label></div>
           <button class="primary wide" type="submit">Enregistrer l’identité des PDF</button>
         </form>` : "";
-    const developerSettings = currentUser.is_super_developer ? `<section class="settings-intro"><strong>Super-développeur</strong><p>Entreprise consultée : <strong>${escapeHtml(currentEntreprise?.nom || "")}</strong></p><div class="field"><label>Ouvrir une session d’assistance (30 minutes)</label><select id="developer-company"><option value="">Choisir une entreprise</option>${platformCompanies.map((company) => `<option value="${company.id}" ${String(company.id) === String(currentUser.support_session?.company_id) ? "selected" : ""}>${escapeHtml(company.nom)}</option>`).join("")}</select></div>${currentUser.support_session && !currentUser.support_session.write_enabled ? '<button class="secondary wide" id="elevate-support" type="button">Autoriser l’écriture pendant 10 minutes</button>' : ""}<p class="muted">Lecture seule par défaut. Toutes les ouvertures et élévations sont journalisées. Les suppressions et la gestion des accès restent interdites.</p></section>` : "";
+    const developerSettings = currentUser.is_super_developer ? `<section class="settings-intro" data-settings-section="admin"><strong>Super-développeur</strong><p>Entreprise consultée : <strong>${escapeHtml(currentEntreprise?.nom || "")}</strong></p><div class="field"><label>Ouvrir une session d’assistance (30 minutes)</label><select id="developer-company"><option value="">Choisir une entreprise</option>${platformCompanies.map((company) => `<option value="${company.id}" ${String(company.id) === String(currentUser.support_session?.company_id) ? "selected" : ""}>${escapeHtml(company.nom)}</option>`).join("")}</select></div>${currentUser.support_session && !currentUser.support_session.write_enabled ? '<button class="secondary wide" id="elevate-support" type="button">Autoriser l’écriture pendant 10 minutes</button>' : ""}<p class="muted">Lecture seule par défaut. Toutes les ouvertures et élévations sont journalisées. Les suppressions et la gestion des accès restent interdites.</p></section>` : "";
     const personalSignatureSettings = ["ADMIN", "TECHNICIEN"].includes(currentUser.role) ? `
-        <section class="settings-intro">
+        <section class="settings-intro" data-settings-section="account">
           <strong>Signature technicien</strong>
           <p class="muted">Elle sera utilisée automatiquement dans les modèles qui contiennent le bloc « Signature technicien ».</p>
           ${currentUser.signature_url ? `<div class="saved-signature"><img src="${userSignatureSourceUrl(currentUser.id)}" alt="Signature technicien enregistrée"><span class="field-help">Signature mémorisée pour votre compte.</span></div>` : `<p class="muted">Aucune signature mémorisée pour votre compte.</p>`}
@@ -1415,7 +1415,7 @@ function openSettings() {
         ? "votre compte administrateur, l’entreprise et toutes les données associées : clients, matériels, rapports, photos, signatures, modèles, documents, notifications et connexions e-mail"
         : "votre compte, vos connexions, notifications et données personnelles associées. Les rapports déjà créés dans l’entreprise seront conservés mais ne vous seront plus assignés";
     const accountDeletionSettings = !currentUser.is_super_developer && !currentUser.support_session ? `
-        <form id="delete-account-settings" class="settings-intro">
+        <form id="delete-account-settings" class="settings-intro" data-settings-section="danger">
           <strong>Zone dangereuse</strong>
           <p class="muted">Cette action supprimera définitivement ${accountDeletionScope}. Elle est irréversible.</p>
           <div class="field"><label>Mot de passe actuel</label><input name="current_password" type="password" autocomplete="current-password" required></div>
@@ -1424,17 +1424,17 @@ function openSettings() {
         </form>` : "";
     modal("Paramètres", `
         ${developerSettings}
-        <div class="settings-intro">
+        <div class="settings-intro" data-settings-section="appearance">
             <strong>Personnalisez Intervium</strong>
             <div>Choisissez l’apparence la plus confortable pour votre environnement de travail.</div>
         </div>
-        <div class="theme-options" role="radiogroup" aria-label="Thème de l’application">
+        <div class="theme-options" data-settings-section="appearance" role="radiogroup" aria-label="Thème de l’application">
             <label class="theme-option"><input type="radio" name="visual-theme" value="classic" ${activeTheme === "classic" ? "checked" : ""}><span class="theme-option-card"><span class="theme-option-icon">${icon("sun")}</span><span>Classique</span></span></label>
             <label class="theme-option"><input type="radio" name="visual-theme" value="glass" ${activeTheme === "glass" ? "checked" : ""}><span class="theme-option-card"><span class="theme-option-icon">${icon("glass")}</span><span>Liquid Glass</span></span></label>
             <label class="theme-option"><input type="radio" name="visual-theme" value="dark" ${activeTheme === "dark" ? "checked" : ""}><span class="theme-option-card"><span class="theme-option-icon">${icon("moon")}</span><span>Sombre</span></span></label>
         </div>
-        <p class="muted">Cette préférence visuelle est enregistrée uniquement sur cet appareil.</p>
-        <form id="password-settings" class="settings-intro">
+        <p class="muted" data-settings-section="appearance">Cette préférence visuelle est enregistrée uniquement sur cet appareil.</p>
+        <form id="password-settings" class="settings-intro" data-settings-section="account">
           <strong>Sécurité du compte</strong>
           <div class="field"><label>Mot de passe actuel</label><input name="current_password" type="password" autocomplete="current-password" required></div>
           <div class="field"><label>Nouveau mot de passe</label><input name="new_password" type="password" minlength="8" autocomplete="new-password" required></div>
@@ -1442,20 +1442,20 @@ function openSettings() {
           <button class="secondary wide" type="submit">Modifier mon mot de passe</button>
         </form>
         ${personalSignatureSettings}
-        <section class="settings-intro">
+        <section class="settings-intro" data-settings-section="integrations">
           <strong>Comptes e-mail connectés</strong>
           <p class="muted">L’adresse d’expédition reste celle du compte réellement connecté.</p>
           <div class="grid2"><button class="primary" id="connect-google" type="button" ${emailMailStatus.configuration?.google?.enabled ? "" : "disabled"}>Continuer avec Google</button><button class="primary" id="connect-microsoft" type="button" ${emailMailStatus.configuration?.microsoft?.enabled ? "" : "disabled"}>Continuer avec Microsoft</button></div>
           <button class="secondary wide" id="connect-smtp" type="button">Configurer une autre adresse e-mail</button>
           <div class="email-connections">${emailMailStatus.connections.length ? emailMailStatus.connections.map(emailConnectionCard).join("") : '<p class="muted">Aucun compte connecté.</p>'}</div>
         </section>
-        <section class="settings-intro"><strong>Navigation mobile</strong><p>Choisissez l’ordre des raccourcis et les rubriques placées dans « Plus ».</p><button class="secondary wide" id="customize-mobile-nav" type="button">${icon("more")} Personnaliser la navigation</button></section>
-        <section class="settings-intro"><strong>Aide et prise en main</strong><p>Revoir la présentation des principales fonctions d’Intervium.</p><button class="primary wide" id="restart-onboarding" type="button">Relancer le tutoriel</button></section>
+        <section class="settings-intro" data-settings-section="preferences"><strong>Navigation mobile</strong><p>Choisissez l’ordre des raccourcis et les rubriques placées dans « Plus ».</p><button class="secondary wide" id="customize-mobile-nav" type="button">${icon("more")} Personnaliser la navigation</button></section>
+        <section class="settings-intro" data-settings-section="app"><strong>Aide et prise en main</strong><p>Revoir la présentation des principales fonctions d’Intervium.</p><button class="primary wide" id="restart-onboarding" type="button">Relancer le tutoriel</button></section>
         ${pwaSettings}
         ${companySettings}
-        ${currentUser.role === "ADMIN" ? '<section class="settings-intro"><strong>État du service</strong><p>Consultez l’usage de la base, du stockage et la version serveur.</p><button class="secondary wide" id="open-admin-status" type="button">Afficher l’état interne</button></section>' : ""}
+        ${currentUser.role === "ADMIN" ? '<section class="settings-intro" data-settings-section="admin"><strong>État du service</strong><p>Consultez l’usage de la base, du stockage et la version serveur.</p><button class="secondary wide" id="open-admin-status" type="button">Afficher l’état interne</button></section>' : ""}
         ${accountDeletionSettings}
-        <section class="settings-intro" aria-labelledby="about-intervium"><strong id="about-intervium">À propos</strong><p>Intervium — gestion des interventions, rapports et documents métier.</p><p class="muted">Version ${escapeHtml(appVersion)} · Conçu par Sylvain Lecoeuvre</p></section>
+        <section class="settings-intro" data-settings-section="about" aria-labelledby="about-intervium"><strong id="about-intervium">À propos</strong><p>Intervium — gestion des interventions, rapports et documents métier.</p><p class="muted">Version ${escapeHtml(appVersion)} · Conçu par Sylvain Lecoeuvre</p></section>
     `);
     organizeSettingsModal();
 
@@ -1603,53 +1603,109 @@ function openSettings() {
 function organizeSettingsModal() {
     const dialog = document.querySelector("#modal-root .modal");
     if (!dialog) return;
+
     const elements = [...dialog.children].filter((element) => !element.matches(".modal-head"));
-    const claimed = new Set();
-    const take = (selector, text = "") => {
-        const element = elements.find((candidate) => !claimed.has(candidate) && candidate.matches(selector) && (!text || candidate.textContent.includes(text)));
-        if (element) claimed.add(element);
-        return element;
-    };
-    const takeAfter = (element) => {
-        const index = elements.indexOf(element);
-        const sibling = index >= 0 ? elements[index + 1] : null;
-        if (sibling && !claimed.has(sibling)) claimed.add(sibling);
-        return sibling;
-    };
-    const appearance = take(".settings-intro", "Personnalisez Intervium");
-    const theme = take(".theme-options");
-    const themeHelp = theme ? takeAfter(theme) : null;
-    const groups = [
-        { id: "appearance", label: "Apparence", items: [appearance, theme, themeHelp] },
-        { id: "security", label: "Sécurité", items: [take("#password-settings"), take("#delete-account-settings")] },
-        { id: "signature", label: "Signature", items: [take(".settings-intro", "Signature technicien")] },
-        { id: "emails", label: "E-mails", items: [take(".settings-intro", "Comptes e-mail connectés")] },
-        { id: "navigation", label: "Navigation & aide", items: [take(".settings-intro", "Navigation mobile"), take(".settings-intro", "Aide et prise en main"), take(".pwa-help")] },
-        { id: "company", label: "Entreprise", items: [take("#company-report-settings")] },
-        { id: "system", label: "Système", items: [take(".settings-intro", "Super-développeur"), take(".settings-intro", "État du service"), take(".settings-intro", "À propos")] },
-    ].filter((group) => group.items.some(Boolean));
+    const definitions = [
+        { id: "appearance", label: "Apparence" },
+        { id: "account", label: "Compte" },
+        { id: "integrations", label: "Intégrations" },
+        { id: "preferences", label: "Préférences" },
+        { id: "app", label: "Application & aide" },
+        { id: "company", label: "Entreprise" },
+        { id: "admin", label: "Administration" },
+        { id: "danger", label: "Zone dangereuse" },
+        { id: "about", label: "À propos" },
+    ];
+    const grouped = new Map(definitions.map((group) => [group.id, []]));
+    const unassigned = [];
+
+    elements.forEach((element) => {
+        const section = element.dataset.settingsSection;
+        if (section && grouped.has(section)) grouped.get(section).push(element);
+        else unassigned.push(element);
+    });
+
+    if (unassigned.length) {
+        grouped.set("other", unassigned);
+        definitions.push({ id: "other", label: "Autres paramètres" });
+    }
+
+    const groups = definitions.filter((group) => grouped.get(group.id)?.length);
     if (!groups.length) return;
+
     const layout = document.createElement("div");
     layout.className = "settings-layout";
-    layout.innerHTML = `<nav class="settings-sidebar" aria-label="Sections des paramètres" role="tablist">${groups.map((group, index) => `<button class="${index === 0 ? "active" : ""}" type="button" role="tab" aria-selected="${index === 0}" aria-controls="pane-${group.id}" data-settings-pane="${group.id}">${escapeHtml(group.label)}</button>`).join("")}</nav><div class="settings-content-area"></div>`;
-    const content = layout.querySelector(".settings-content-area");
+    const sidebar = document.createElement("nav");
+    sidebar.className = "settings-sidebar";
+    sidebar.setAttribute("aria-label", "Sections des paramètres");
+    sidebar.setAttribute("role", "tablist");
+    sidebar.setAttribute("aria-orientation", window.matchMedia("(max-width: 768px)").matches ? "horizontal" : "vertical");
+
+    const content = document.createElement("div");
+    content.className = "settings-content-area";
+
     groups.forEach((group, index) => {
+        const active = index === 0;
+        const button = document.createElement("button");
+        button.className = active ? "active" : "";
+        button.type = "button";
+        button.id = `settings-tab-${group.id}`;
+        button.dataset.settingsPane = group.id;
+        button.setAttribute("role", "tab");
+        button.setAttribute("aria-selected", String(active));
+        button.setAttribute("aria-controls", `pane-${group.id}`);
+        button.tabIndex = active ? 0 : -1;
+        button.textContent = group.label;
+        sidebar.append(button);
+
         const pane = document.createElement("section");
         pane.id = `pane-${group.id}`;
-        pane.className = `settings-pane${index === 0 ? " active" : ""}`;
+        pane.className = `settings-pane${active ? " active" : ""}`;
         pane.setAttribute("role", "tabpanel");
-        pane.hidden = index !== 0;
-        group.items.filter(Boolean).forEach((item) => pane.append(item));
+        pane.setAttribute("aria-labelledby", button.id);
+        pane.tabIndex = 0;
+        pane.hidden = !active;
+        grouped.get(group.id).forEach((element) => pane.append(element));
         content.append(pane);
     });
-    elements.filter((element) => !claimed.has(element)).forEach((element) => content.querySelector(".settings-pane.active").append(element));
+
+    layout.append(sidebar, content);
     dialog.append(layout);
-    layout.querySelectorAll("[data-settings-pane]").forEach((button) => button.addEventListener("click", () => {
+
+    const tabs = [...sidebar.querySelectorAll('[role="tab"]')];
+    const activate = (button, moveFocus = false) => {
         const paneId = button.dataset.settingsPane;
-        layout.querySelectorAll("[data-settings-pane]").forEach((item) => { const active = item === button; item.classList.toggle("active", active); item.setAttribute("aria-selected", String(active)); });
-        layout.querySelectorAll(".settings-pane").forEach((pane) => { const active = pane.id === `pane-${paneId}`; pane.classList.toggle("active", active); pane.hidden = !active; });
-        content.scrollTo({ top: 0, behavior: "smooth" });
-    }));
+        tabs.forEach((tab) => {
+            const active = tab === button;
+            tab.classList.toggle("active", active);
+            tab.setAttribute("aria-selected", String(active));
+            tab.tabIndex = active ? 0 : -1;
+        });
+        content.querySelectorAll('[role="tabpanel"]').forEach((pane) => {
+            const active = pane.id === `pane-${paneId}`;
+            pane.classList.toggle("active", active);
+            pane.hidden = !active;
+        });
+        if (moveFocus) button.focus();
+        content.scrollTo({
+            top: 0,
+            behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        });
+    };
+
+    tabs.forEach((button, index) => {
+        button.addEventListener("click", () => activate(button));
+        button.addEventListener("keydown", (event) => {
+            let nextIndex = index;
+            if (event.key === "Home") nextIndex = 0;
+            else if (event.key === "End") nextIndex = tabs.length - 1;
+            else if (event.key === "ArrowRight" || event.key === "ArrowDown") nextIndex = (index + 1) % tabs.length;
+            else if (event.key === "ArrowLeft" || event.key === "ArrowUp") nextIndex = (index - 1 + tabs.length) % tabs.length;
+            else return;
+            event.preventDefault();
+            activate(tabs[nextIndex], true);
+        });
+    });
 }
 
 function openMobileNavigationCustomizer() {
