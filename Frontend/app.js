@@ -717,7 +717,7 @@ function renderDashboard() {
                 <span class="dashboard-item-arrow" aria-hidden="true">›</span>
             </button>`;
         }).join("")}</div>`
-        : `<div class="dashboard-empty"><span class="dashboard-empty-icon">${icon(isClient ? "documents" : "calendar")}</span><strong>${isClient ? "Aucun rapport pour le moment" : "Rien de prévu pour le moment"}</strong><p>${isClient ? "Vos rapports apparaîtront ici dès qu’ils seront disponibles." : "Les nouvelles interventions et les dernières activités apparaîtront ici."}${!isClient ? " Vous pouvez en planifier une dès maintenant." : ""}</p>${!isClient ? '<button class="secondary" type="button" data-quick-action="intervention">Planifier une intervention</button>' : ""}</div>`;
+        : `<div class="dashboard-empty"><span class="dashboard-empty-icon">${icon(isClient ? "documents" : "calendar")}</span><strong>${isClient ? "Aucun rapport pour le moment" : "Rien de prévu pour le moment"}</strong><p>${isClient ? "Vos rapports apparaîtront ici dès qu’ils seront disponibles." : "Les nouvelles interventions et les dernières activités apparaîtront ici."}${!isClient ? " Vous pouvez en planifier une dès maintenant." : ""}</p></div>`;
     return `
         <section class="dashboard-overview" aria-label="Vue d’ensemble">
             <div class="dashboard-overview-copy">
@@ -870,7 +870,7 @@ function bindMainActions(view) {
         if (view === "documents") openDocumentEditor();
     });
     document.querySelectorAll("[data-quick-view]").forEach((button) => button.addEventListener("click", () => navigateTo(button.dataset.quickView)));
-    document.querySelector("[data-quick-action='intervention']")?.addEventListener("click", () => openNewIntervention());
+    document.querySelectorAll("[data-quick-action='intervention']").forEach((button) => button.addEventListener("click", () => openNewIntervention()));
     document.getElementById("planning-prev")?.addEventListener("click", () => { planningCursor = new Date(planningCursor.getFullYear(), planningCursor.getMonth() - 1, 1); renderMain("planning"); loadPlanningMonth().catch((error) => toast(error.message, true)); });
     document.getElementById("planning-next")?.addEventListener("click", () => { planningCursor = new Date(planningCursor.getFullYear(), planningCursor.getMonth() + 1, 1); renderMain("planning"); loadPlanningMonth().catch((error) => toast(error.message, true)); });
     document.querySelectorAll("[data-edit-intervention]").forEach((b) => b.addEventListener("click", () => openIntervention(b.dataset.editIntervention)));
