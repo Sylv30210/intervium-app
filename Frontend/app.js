@@ -667,9 +667,72 @@ function renderView(view) {
 }
 
 function renderDashboard() {
-    const finished = dashboardStats.finished;
-    const quickActions = currentUser.role === "CLIENT" ? "" : `<section class="quick-actions"><button class="primary" data-quick-action="intervention">${icon("plus")} Planifier une intervention</button><button class="secondary" data-quick-view="planning">${icon("calendar")} Ouvrir le planning</button><button class="secondary" data-quick-view="modeles">${icon("template")} Modèles de rapport</button></section>`;
-    return `<section class="stats"><div class="stat"><span class="muted">Rapports</span><strong data-count-up="${Number(dashboardStats.reports) || 0}">0</strong></div><div class="stat"><span class="muted">Terminés</span><strong data-count-up="${Number(finished) || 0}">0</strong></div><div class="stat"><span class="muted">Clients visibles</span><strong data-count-up="${Number(dashboardStats.visible_clients) || 0}">0</strong></div><div class="stat"><span class="muted">Matériels visibles</span><strong data-count-up="${Number(dashboardStats.visible_equipments) || 0}">0</strong></div></section>${quickActions}<section class="panel"><div class="panel-head"><h2>Prochaines interventions</h2></div>${interventionTable(interventions.filter((item) => item.creation_type !== "RAPPORT_DIRECT").slice(0, 5), false)}</section>`;
+    const isClient = currentUser.role === "CLIENT";
+    const stats = [
+        { key: "reports", label: isClient ? "Mes rapports" : "Rapports", value: dashboardStats.reports },
+        { key: "finished", label: "Terminés", value: dashboardStats.finished },
+        { key: "clients", label: "Clients", value: dashboardStats.visible_clients, secondary: true },
+        { key: "equipment", label: "Matériels", value: dashboardStats.visible_equipments, secondary: true },
+    ];
+    const now = new Date();
+    const datedItems = interventions
+        .filter((item) => isClient || item.creation_type !== "RAPPORT_DIRECT")
+        .map((item) => {
+            const rawDate = String(item.date_intervention || "");
+            const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+                ? new Date(`${rawDate}T${String(item.heure || "00:00").slice(0, 5)}:00`)
+                : new Date(rawDate);
+            return { item, date, timestamp: Number.isNaN(date.getTime()) ? 0 : date.getTime() };
+        })
+        .filter((entry) => entry.timestamp > 0);
+    const upcoming = !isClient
+        ? datedItems.filter((entry) => entry.timestamp >= now.getTime()).sort((a, b) => a.timestamp - b.timestamp)
+        : [];
+    const showingUpcoming = upcoming.length > 0;
+    const displayedItems = (showingUpcoming
+        ? upcoming
+        : [...datedItems].sort((a, b) => b.timestamp - a.timestamp)
+    ).slice(0, 4);
+    const sectionTitle = isClient
+        ? "Mes derniers rapports"
+        : showingUpcoming ? "Prochaines interventions" : "Activité récente";
+    const sectionHint = isClient
+        ? "Retrouvez rapidement vos derniers comptes rendus."
+        : showingUpcoming ? "Les interventions prévues dans les prochains jours." : "Les dernières interventions enregistrées.";
+    const quickActions = isClient
+        ? `<a class="dashboard-secondary-action" href="#interventions" data-quick-view="interventions">${icon("file-text")} Voir tous mes rapports</a>`
+        : `<div class="dashboard-actions"><button class="primary dashboard-primary-action" data-quick-action="intervention" type="button">${icon("plus")} Nouvelle intervention</button><button class="secondary dashboard-secondary-action" data-quick-view="planning" type="button">${icon("calendar")} Planning</button></div>`;
+    const listContent = displayedItems.length
+        ? `<div class="dashboard-list">${displayedItems.map(({ item, date }) => {
+            const dateText = formatDate(item.date_intervention);
+            const timeText = item.heure ? String(item.heure).slice(0, 5) : "";
+            const title = item.titre || "Intervention sans titre";
+            const detail = isClient
+                ? (item.numero_rapport || "Rapport") + (item.technicien_nom ? ` · ${item.technicien_nom}` : "")
+                : [item.client_nom, equipmentLabel(item)].filter(Boolean).join(" · ");
+            return `<button class="dashboard-list-item" type="button" data-edit-intervention="${escapeHtml(item.id)}">
+                <span class="dashboard-date"><strong>${escapeHtml(dateText)}</strong>${timeText ? `<span>${escapeHtml(timeText)}</span>` : ""}</span>
+                <span class="dashboard-item-main"><strong>${escapeHtml(title)}</strong><span>${escapeHtml(detail)}</span></span>
+                <span class="dashboard-item-status badge">${escapeHtml(statusLabel(item.statut))}</span>
+                <span class="dashboard-item-arrow" aria-hidden="true">${icon("chevron-right")}</span>
+            </button>`;
+        }).join("")}</div>`
+        : `<div class="dashboard-empty"><span class="dashboard-empty-icon">${icon(isClient ? "file-text" : "calendar-check")}</span><strong>${isClient ? "Aucun rapport pour le moment" : "Rien de prévu pour le moment"}</strong><p>${isClient ? "Vos rapports apparaîtront ici dès qu’ils seront disponibles." : "Les nouvelles interventions et les dernières activités apparaîtront ici."}${!isClient ? " Vous pouvez en planifier une dès maintenant." : ""}</p>${!isClient ? '<button class="secondary" type="button" data-quick-action="intervention">Planifier une intervention</button>' : ""}</div>`;
+    return `
+        <section class="dashboard-overview" aria-label="Vue d’ensemble">
+            <div class="dashboard-overview-copy">
+                <span class="dashboard-eyebrow">VOTRE ACTIVITÉ</span>
+                <p>${isClient ? "Suivez vos rapports et retrouvez vos interventions en un seul endroit." : "Les informations essentielles de votre activité, sans détour."}</p>
+            </div>
+            ${quickActions}
+        </section>
+        <section class="stats dashboard-stats" aria-label="Indicateurs d’activité">
+            ${stats.map((stat) => `<div class="stat${stat.secondary ? " stat-secondary" : ""}" data-dashboard-stat="${stat.key}"><span class="muted">${stat.label}</span><strong data-count-up="${Number(stat.value) || 0}">0</strong></div>`).join("")}
+        </section>
+        <section class="panel dashboard-panel">
+            <div class="panel-head dashboard-panel-head"><div><h2>${sectionTitle}</h2><p class="muted">${sectionHint}</p></div><button class="dashboard-view-all" type="button" data-quick-view="interventions">Tout voir ${icon("arrow-right")}</button></div>
+            ${listContent}
+        </section>`;
 }
 
 function serverPager(view) {
