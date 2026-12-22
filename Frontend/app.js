@@ -480,6 +480,13 @@ function renderMain(view = "dashboard") {
     bindServerPagination();
     bindServerSearch();
     bindMobileNavigationReorder();
+    if (!app.dataset.copyBound) {
+        app.dataset.copyBound = "true";
+        app.addEventListener("click", handleCopyButtonClick);
+    }
+    animateViewElements();
+    animatePageTitle();
+    animateDashboardCounters();
     updateInstallUi();
     refreshNotificationCount();
 }
@@ -662,7 +669,7 @@ function renderView(view) {
 function renderDashboard() {
     const finished = dashboardStats.finished;
     const quickActions = currentUser.role === "CLIENT" ? "" : `<section class="quick-actions"><button class="primary" data-quick-action="intervention">${icon("plus")} Planifier une intervention</button><button class="secondary" data-quick-view="planning">${icon("calendar")} Ouvrir le planning</button><button class="secondary" data-quick-view="modeles">${icon("template")} Modèles de rapport</button></section>`;
-    return `<section class="stats"><div class="stat"><span class="muted">Rapports</span><strong>${dashboardStats.reports}</strong></div><div class="stat"><span class="muted">Terminés</span><strong>${finished}</strong></div><div class="stat"><span class="muted">Clients visibles</span><strong>${dashboardStats.visible_clients}</strong></div><div class="stat"><span class="muted">Matériels visibles</span><strong>${dashboardStats.visible_equipments}</strong></div></section>${quickActions}<section class="panel"><div class="panel-head"><h2>Prochaines interventions</h2></div>${interventionTable(interventions.filter((item) => item.creation_type !== "RAPPORT_DIRECT").slice(0, 5), false)}</section>`;
+    return `<section class="stats"><div class="stat"><span class="muted">Rapports</span><strong data-count-up="${Number(dashboardStats.reports) || 0}">0</strong></div><div class="stat"><span class="muted">Terminés</span><strong data-count-up="${Number(finished) || 0}">0</strong></div><div class="stat"><span class="muted">Clients visibles</span><strong data-count-up="${Number(dashboardStats.visible_clients) || 0}">0</strong></div><div class="stat"><span class="muted">Matériels visibles</span><strong data-count-up="${Number(dashboardStats.visible_equipments) || 0}">0</strong></div></section>${quickActions}<section class="panel"><div class="panel-head"><h2>Prochaines interventions</h2></div>${interventionTable(interventions.filter((item) => item.creation_type !== "RAPPORT_DIRECT").slice(0, 5), false)}</section>`;
 }
 
 function serverPager(view) {
@@ -780,7 +787,7 @@ function interventionTable(items, actions) {
             : "Aucun rapport pour le moment. Planifiez une intervention ou créez un rapport direct pour démarrer le suivi.";
         return `<div class="empty">${emptyMessage}</div>`;
     }
-    return `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Client</th><th>Matériel</th><th>Rapport</th><th>Technicien</th><th>Statut</th>${actions ? "<th>Actions</th>" : ""}</tr></thead><tbody>${items.map((item) => `<tr><td data-label="Date">${formatDate(item.date_intervention)} ${escapeHtml(item.heure?.slice(0,5) || "")}</td><td data-label="Client">${escapeHtml(item.client_nom)}</td><td data-label="Matériel">${escapeHtml(equipmentLabel(item))}</td><td data-label="Rapport"><strong>${escapeHtml(item.numero_rapport || "Historique")}</strong><br>${escapeHtml(item.titre)}${item.creation_type === "RAPPORT_DIRECT" ? '<br><span class="badge off">Rapport direct</span>' : ""}</td><td data-label="Technicien">${escapeHtml(item.technicien_nom || "Non assigné")}</td><td data-label="Statut"><span class="badge">${statusLabel(item.statut)}</span></td>${actions ? `<td data-label="Actions" class="actions"><button class="secondary" data-edit-intervention="${item.id}">${icon("edit")} Ouvrir</button>${currentUser.role === "ADMIN" ? `<button class="danger" data-delete-intervention="${item.id}">${icon("trash")} Supprimer</button>` : ""}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
+    return `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Client</th><th>Matériel</th><th>Rapport</th><th>Technicien</th><th>Statut</th>${actions ? "<th>Actions</th>" : ""}</tr></thead><tbody>${items.map((item) => `<tr><td data-label="Date">${formatDate(item.date_intervention)} ${escapeHtml(item.heure?.slice(0,5) || "")}</td><td data-label="Client">${escapeHtml(item.client_nom)}</td><td data-label="Matériel">${escapeHtml(equipmentLabel(item))}</td><td data-label="Rapport"><strong>${escapeHtml(item.numero_rapport || "Historique")}</strong>${item.numero_rapport ? ` <button class="copy-value-button" type="button" data-copy-text="${escapeHtml(item.numero_rapport)}" aria-label="Copier le numéro de rapport" title="Copier le numéro de rapport"><svg class="copy-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>${icon("check", "copy-success-icon")}</button>` : ""}<br>${escapeHtml(item.titre)}${item.creation_type === "RAPPORT_DIRECT" ? '<br><span class="badge off">Rapport direct</span>' : ""}</td><td data-label="Technicien">${escapeHtml(item.technicien_nom || "Non assigné")}</td><td data-label="Statut"><span class="badge">${statusLabel(item.statut)}</span></td>${actions ? `<td data-label="Actions" class="actions"><button class="secondary" data-edit-intervention="${item.id}">${icon("edit")} Ouvrir</button>${currentUser.role === "ADMIN" ? `<button class="danger" data-delete-intervention="${item.id}">${icon("trash")} Supprimer</button>` : ""}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
 }
 
 function renderClients() { return renderClientsView({ clients, currentUser, toolbar: serverSearch("clients"), pager: serverPager("clients") }); }
@@ -941,6 +948,7 @@ async function openNotifications() {
             if (!list) return;
             list.innerHTML = result.items.length ? result.items.map((item) => `<article class="notification-item ${item.lu_at ? "" : "unread"}"><button class="notification-open" data-notification-id="${item.id}" data-resource-type="${escapeHtml(item.ressource_type || "")}" data-resource-id="${item.ressource_id || ""}"><span><strong>${escapeHtml(item.titre)}</strong><small>${escapeHtml(item.message)}</small><small>${new Date(item.created_at).toLocaleString("fr-FR")}</small></span></button><button class="danger notification-delete" data-delete-notification="${item.id}" type="button" aria-label="Supprimer cette notification" title="Supprimer">${icon("trash")}</button></article>`).join("") : `<div class="empty">Aucune notification.</div>`;
             list.querySelectorAll("[data-notification-id]").forEach((button) => button.addEventListener("click", async () => { await api(`/notifications/${button.dataset.notificationId}/read`, { method: "PATCH" }); openSearchResult(button.dataset.resourceType, button.dataset.resourceId); }));
+            bindNotificationSwipe(list);
             list.querySelectorAll("[data-delete-notification]").forEach((button) => button.addEventListener("click", async () => {
                 await withBusy(button, async () => {
                     try { await api(`/notifications/${button.dataset.deleteNotification}`, { method: "DELETE" }); await load(); }
@@ -3180,4 +3188,139 @@ function bindPdfDownload() {
         } catch (error) { toast(error.message, true); }
     })));
 }
-function toast(message, bad = false) { document.querySelector(".toast")?.remove(); const node = document.createElement("div"); node.className = `toast ${bad ? "bad" : ""}`; node.setAttribute("role", bad ? "alert" : "status"); node.innerHTML = `${icon(bad ? "alert" : "check")}<span>${escapeHtml(message)}</span>`; document.body.append(node); setTimeout(() => node.remove(), 3500); }
+function toast(message, bad = false) {
+    let stack = document.querySelector(".toast-stack");
+    if (!stack) {
+        stack = document.createElement("div");
+        stack.className = "toast-stack";
+        stack.setAttribute("aria-live", "polite");
+        stack.setAttribute("aria-relevant", "additions");
+        document.body.append(stack);
+    }
+    const node = document.createElement("div");
+    node.className = `toast ${bad ? "bad" : ""}`;
+    node.setAttribute("role", bad ? "alert" : "status");
+    node.innerHTML = `${icon(bad ? "alert" : "check")}<span>${escapeHtml(message)}</span>`;
+    stack.append(node);
+    while (stack.children.length > 4) stack.firstElementChild.remove();
+    setTimeout(() => {
+        node.classList.add("toast-out");
+        setTimeout(() => node.remove(), 180);
+        if (!stack.children.length) stack.remove();
+    }, 3500);
+}
+
+async function handleCopyButtonClick(event) {
+    const button = event.target.closest("[data-copy-text]");
+    if (!button || !app.contains(button)) return;
+    const value = button.dataset.copyText || "";
+    if (!value) return;
+    try {
+        if (navigator.clipboard?.writeText && window.isSecureContext) {
+            await navigator.clipboard.writeText(value);
+        } else {
+            const field = document.createElement("textarea");
+            field.value = value;
+            field.setAttribute("readonly", "");
+            field.style.position = "fixed";
+            field.style.opacity = "0";
+            document.body.append(field);
+            field.select();
+            const copied = document.execCommand("copy");
+            field.remove();
+            if (!copied) throw new Error("Copie indisponible sur cet appareil.");
+        }
+        button.classList.add("is-copied");
+        button.setAttribute("aria-label", "Numéro de rapport copié");
+        button.title = "Copié";
+        toast("Numéro de rapport copié.");
+        setTimeout(() => {
+            button.classList.remove("is-copied");
+            button.setAttribute("aria-label", "Copier le numéro de rapport");
+            button.title = "Copier le numéro de rapport";
+        }, 1400);
+    } catch (error) {
+        toast(error.message || "Impossible de copier ce numéro.", true);
+    }
+}
+
+function animateViewElements() {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const elements = document.querySelectorAll("#view .stats > .stat, #view .quick-actions > *, #view .panel, #view .template-card, #view .activity-item, #view .table-wrap tbody tr");
+    elements.forEach((element, index) => {
+        element.classList.remove("stagger-in");
+        element.style.animationDelay = `${Math.min(index, 14) * 38}ms`;
+        void element.offsetWidth;
+        element.classList.add("stagger-in");
+    });
+}
+
+function animateDashboardCounters() {
+    const counters = document.querySelectorAll("#view [data-count-up]");
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    counters.forEach((counter) => {
+        const target = Number(counter.dataset.countUp) || 0;
+        if (reduceMotion || target === 0) {
+            counter.textContent = target.toLocaleString("fr-FR");
+            return;
+        }
+        const start = performance.now();
+        const duration = 850;
+        const tick = (now) => {
+            const progress = Math.min(1, (now - start) / duration);
+            const eased = 1 - Math.pow(1 - progress, 3);
+            counter.textContent = Math.round(target * eased).toLocaleString("fr-FR");
+            if (progress < 1) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+    });
+}
+
+function animatePageTitle() {
+    const heading = document.querySelector(".topbar h1");
+    if (!heading || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const original = heading.textContent;
+    if (!original.trim()) return;
+    heading.setAttribute("aria-label", original);
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    let frame = 0;
+    const totalFrames = 16;
+    const timer = setInterval(() => {
+        frame += 1;
+        const revealed = Math.floor((frame / totalFrames) * original.length);
+        heading.textContent = [...original].map((character, index) => {
+            if (character === " " || index < revealed) return character;
+            return alphabet[Math.floor(Math.random() * alphabet.length)];
+        }).join("");
+        if (frame >= totalFrames) {
+            clearInterval(timer);
+            heading.textContent = original;
+        }
+    }, 28);
+}
+
+function bindNotificationSwipe(list) {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    list.querySelectorAll(".notification-item").forEach((item) => {
+        let startX = 0;
+        let startY = 0;
+        item.addEventListener("pointerdown", (event) => {
+            if (event.pointerType !== "touch") return;
+            startX = event.clientX;
+            startY = event.clientY;
+        }, { passive: true });
+        item.addEventListener("pointerup", (event) => {
+            if (event.pointerType !== "touch" || !startX) return;
+            const deltaX = event.clientX - startX;
+            const deltaY = event.clientY - startY;
+            if (Math.abs(deltaX) > Math.abs(deltaY) && deltaX < -42) {
+                list.querySelectorAll(".notification-item.is-swipe-revealed").forEach((row) => row.classList.remove("is-swipe-revealed"));
+                item.classList.add("is-swipe-revealed");
+            } else if (deltaX > 35) {
+                item.classList.remove("is-swipe-revealed");
+            }
+            startX = 0;
+            startY = 0;
+        }, { passive: true });
+    });
+}
