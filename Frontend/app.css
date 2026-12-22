@@ -59,3 +59,19 @@ html[data-theme="dark"] :is(.report-table.mode-rows tr,.report-table.mode-cards 
 input:-webkit-autofill{animation:password-manager-autofill .01s both}@keyframes password-manager-autofill{to{outline-color:transparent}}
 .settings-layout{display:grid;grid-template-columns:184px minmax(0,1fr);gap:18px;height:min(680px,calc(92dvh - 92px));min-height:440px;max-height:calc(92dvh - 92px);margin-top:14px}.settings-sidebar{display:flex;flex-direction:column;gap:5px;min-height:0;overflow:auto;padding:6px;border:1px solid #dbe3ee;border-radius:14px;background:#f8fafc}.settings-sidebar button{justify-content:flex-start;min-height:42px;border:0;border-radius:10px;padding:9px 11px;background:transparent;color:#475569;text-align:left;font-size:13px;font-weight:750}.settings-sidebar button:hover{background:#e7eef8;color:#1e3a5f}.settings-sidebar button.active{background:#2563eb;color:#fff;box-shadow:0 4px 12px #2563eb35}.settings-content-area{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;padding-right:4px}.settings-pane{min-width:0;padding-bottom:4px}.settings-pane>.settings-intro:first-child,.settings-pane>.company-branding:first-child{margin-top:0}.settings-pane .company-branding{margin-top:0;padding-top:0;border-top:0}.settings-pane[hidden]{display:none!important}html[data-theme="dark"] .settings-sidebar,html.theme-dark .settings-sidebar{background:#0c1626;border-color:#334155}html[data-theme="dark"] .settings-sidebar button,html.theme-dark .settings-sidebar button{color:#cbd5e1}html[data-theme="dark"] .settings-sidebar button:hover,html.theme-dark .settings-sidebar button:hover{background:#172e52;color:#f8fafc}html[data-theme="glass"] .settings-sidebar,html.theme-glass .settings-sidebar{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.3);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
 @media(max-width:768px){.settings-layout{display:flex;flex-direction:column;gap:12px;min-height:0;max-height:none;margin-top:10px}.settings-sidebar{display:flex;flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:5px;scrollbar-width:thin}.settings-sidebar button{width:auto;min-width:max-content;min-height:40px;white-space:nowrap}.settings-content-area{overflow:visible;padding-right:0}.settings-pane{padding-bottom:2px}}
+
+/* Feedback d'erreur des champs d'authentification */
+.field.is-error input{border-color:#dc2626;color:inherit}
+.field.is-error input:focus{border-color:#dc2626;box-shadow:0 0 0 3px #dc26261a}
+.field input.field-shake{animation:auth-field-shake .42s ease-out}
+@keyframes auth-field-shake{
+  0%,100%{transform:translateX(0)}
+  12%{transform:translateX(-8px)}
+  24%{transform:translateX(8px)}
+  36%{transform:translateX(-6px)}
+  48%{transform:translateX(6px)}
+  60%{transform:translateX(-4px)}
+  72%{transform:translateX(4px)}
+  84%{transform:translateX(-2px)}
+}
+@media(prefers-reduced-motion:reduce){.field input.field-shake{animation:none!important}}
