@@ -3205,8 +3205,10 @@ function toast(message, bad = false) {
     while (stack.children.length > 4) stack.firstElementChild.remove();
     setTimeout(() => {
         node.classList.add("toast-out");
-        setTimeout(() => node.remove(), 180);
-        if (!stack.children.length) stack.remove();
+        setTimeout(() => {
+            node.remove();
+            if (!stack.children.length) stack.remove();
+        }, 180);
     }, 3500);
 }
 
