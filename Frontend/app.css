@@ -75,3 +75,31 @@ input:-webkit-autofill{animation:password-manager-autofill .01s both}@keyframes 
   84%{transform:translateX(-2px)}
 }
 @media(prefers-reduced-motion:reduce){.field input.field-shake{animation:none!important}}
+
+
+/* Animations d'interface : progression, copie, notifications et gestes tactiles */
+.toast-stack{position:fixed;right:20px;bottom:20px;z-index:80;display:flex;flex-direction:column;align-items:flex-end;gap:9px;max-width:min(420px,calc(100vw - 32px));pointer-events:none}
+.toast-stack .toast{position:relative;right:auto;bottom:auto;width:100%;max-width:100%;pointer-events:auto;box-shadow:0 10px 28px rgba(15,23,42,.2);transition:opacity .18s ease,transform .18s ease}
+.toast-stack .toast-out{opacity:0;transform:translateX(12px)}
+.stagger-in{animation:intervium-stagger-in .38s cubic-bezier(.2,.75,.25,1) both}
+@keyframes intervium-stagger-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+.copy-value-button{display:inline-grid;place-items:center;vertical-align:middle;width:27px;height:27px;min-height:27px;margin-left:4px;padding:4px;border:0;border-radius:7px;background:transparent;color:#64748b;cursor:pointer;transition:background .18s ease,color .18s ease,transform .18s ease}
+.copy-value-button:hover{background:#eff6ff;color:#1d4ed8;transform:scale(1.08)}
+.copy-value-button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.copy-value-button .copy-success-icon{display:none}
+.copy-value-button.is-copied{background:#dcfce7;color:#15803d;transform:scale(1.08)}
+.copy-value-button.is-copied .copy-icon{display:none}
+.copy-value-button.is-copied .copy-success-icon{display:block}
+.notification-item{position:relative;transition:transform .22s cubic-bezier(.2,.8,.2,1),box-shadow .22s ease}
+.notification-item.is-swipe-revealed{transform:translateX(-76px);box-shadow:0 5px 16px rgba(15,23,42,.12)}
+.notification-delete{flex:0 0 52px;min-width:52px}
+@media(max-width:768px){
+  .toast-stack{right:12px;bottom:calc(12px + env(safe-area-inset-bottom));left:12px;align-items:stretch;max-width:none}
+  .notification-item{touch-action:pan-y}
+}
+@media(prefers-reduced-motion:reduce){
+  .stagger-in{animation:none!important}
+  .copy-value-button,.notification-item,.toast-stack .toast{transition:none!important}
+}
+html[data-theme="dark"] .copy-value-button:hover,html.theme-dark .copy-value-button:hover{background:#172e52;color:#bfdbfe}
+html[data-theme="dark"] .copy-value-button.is-copied,html.theme-dark .copy-value-button.is-copied{background:#14532d;color:#bbf7d0}
