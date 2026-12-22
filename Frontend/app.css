@@ -91,8 +91,10 @@ input:-webkit-autofill{animation:password-manager-autofill .01s both}@keyframes 
 .copy-value-button.is-copied .copy-icon{display:none}
 .copy-value-button.is-copied .copy-success-icon{display:block}
 .notification-item{position:relative;transition:transform .22s cubic-bezier(.2,.8,.2,1),box-shadow .22s ease}
-.notification-item.is-swipe-revealed{transform:translateX(-76px);box-shadow:0 5px 16px rgba(15,23,42,.12)}
-.notification-delete{flex:0 0 52px;min-width:52px}
+.notification-item.is-swipe-revealed{box-shadow:0 5px 16px rgba(15,23,42,.12)}
+.notification-open{transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.notification-item.is-swipe-revealed .notification-open{transform:translateX(-76px)}
+.notification-delete{flex:0 0 76px;min-width:76px}
 @media(max-width:768px){
   .toast-stack{right:12px;bottom:calc(12px + env(safe-area-inset-bottom));left:12px;align-items:stretch;max-width:none}
   .notification-item{touch-action:pan-y}
