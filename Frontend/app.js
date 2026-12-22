@@ -346,7 +346,7 @@ function authError(message, form) {
     if (!invalidFields.length && /mot de passe|password/i.test(normalizedMessage)) {
         invalidFields = candidates.filter((input) => input.name === "password");
     }
-    if (!invalidFields.length) {
+    if (!invalidFields.length && /identifiant|connexion|authentification|credential|incorrect|invalide|non reconnu|introuvable/i.test(normalizedMessage)) {
         invalidFields = candidates.filter((input) => ["email", "password"].includes(input.name));
     }
     invalidFields.forEach(markAuthFieldInvalid);
@@ -383,7 +383,7 @@ async function handleRegister(event) {
             await api("/auth/register", { method: "POST", body: JSON.stringify(values) });
             await api("/auth/login", { method: "POST", body: JSON.stringify({ email: values.email, password: values.password }) });
             await initApp();
-        } catch (error) { authError(error.message); }
+        } catch (error) { authError(error.message, form); }
     });
 }
 
