@@ -3199,7 +3199,15 @@ function uploadWithProgress(path, formData, onProgress) {
             }
             if (xhr.status >= 200 && xhr.status < 300) resolve(data);
             else {
-                const error = new Error(data?.error || `L’envoi a échoué (${xhr.status}).`);
+                if (xhr.status === 401) {
+                    currentUser = null;
+                    aiSessionMessages = [];
+                    aiSessionUserId = null;
+                    aiConversations = [];
+                    activeAiConversation = null;
+                    showAuth();
+                }
+                const error = new Error(data?.error || (xhr.status === 401 ? "Votre session a expiré." : `L’envoi a échoué (${xhr.status}).`));
                 error.status = xhr.status;
                 error.code = data?.code;
                 reject(error);
@@ -3211,17 +3219,18 @@ function uploadWithProgress(path, formData, onProgress) {
     });
 }
 
-function updateUploadProgress(loaded, total, completedFiles, totalFiles) {
+function updateUploadProgress(loadedBytes, totalBytes, currentFile, totalFiles) {
     const region = document.getElementById("photo-upload-progress");
     const bar = region?.querySelector(".upload-progress-bar");
     const label = region?.querySelector(".upload-progress-label");
     if (!region || !bar || !label) return;
-    const percent = Math.max(0, Math.min(100, Math.round(((completedFiles + (total ? loaded / total : 0)) / totalFiles) * 100)));
+    const percent = totalBytes > 0 ? Math.max(0, Math.min(100, Math.round((loadedBytes / totalBytes) * 100))) : 0;
     bar.style.width = `${percent}%`;
     region.setAttribute("aria-valuenow", String(percent));
-    label.textContent = `Envoi de ${completedFiles + 1}/${totalFiles} photo(s) · ${percent}%`;
+    label.textContent = percent >= 100
+        ? `Envoi terminé · ${totalFiles} photo(s) · 100%`
+        : `Envoi de la photo ${Math.min(currentFile + 1, totalFiles)}/${totalFiles} · ${percent}%`;
 }
-
 async function uploadPhoto(id) {
     const item = interventions.find((entry) => String(entry.id) === String(id));
     const photoSections = (item?.modele_rapport_sections || []).filter((section) => ["photo", "multi_photo", "event_photos"].includes(section.type));
@@ -3249,15 +3258,18 @@ async function uploadPhoto(id) {
     }
     await withBusy(button, async () => {
         const uploaded = [];
+        const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+        let completedBytes = 0;
         try {
             for (let index = 0; index < files.length; index += 1) {
                 const formData = new FormData();
                 formData.append("photo", files[index]);
-                const result = await uploadWithProgress(`/uploads/photo/${id}`, formData, (loaded, total) => {
-                    updateUploadProgress(loaded, total, index, files.length);
+                const result = await uploadWithProgress(`/uploads/photo/${id}`, formData, (loaded) => {
+                    updateUploadProgress(completedBytes + loaded, totalBytes, index, files.length);
                 });
                 uploaded.push(result.photo);
-                updateUploadProgress(1, 1, index + 1, files.length);
+                completedBytes += files[index].size;
+                updateUploadProgress(completedBytes, totalBytes, index, files.length);
             }
             item.photos = [...(Array.isArray(item.photos) ? item.photos : []), ...uploaded];
             item.nombre_photos = item.photos.length;
