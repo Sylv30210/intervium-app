@@ -641,3 +641,7 @@ html[data-theme="dark"] .badge.off,html.theme-dark .badge.off{background:var(--c
   .topbar-actions>button{flex:0 0 44px;width:44px;min-width:44px;padding-inline:0}
   .topbar-actions>.primary{flex:0 1 auto;width:auto;min-width:88px;padding-inline:10px;white-space:normal}
 }
+
+
+/* Team action disclosure meets touch target size */
+.team-actions-menu>summary{min-height:44px}
