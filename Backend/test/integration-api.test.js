@@ -390,7 +390,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             category_permissions: { clients: true, equipements: true, interventions: true, modeles: true, documents: true, equipe: true, parametres: true },
         }).expect(200);
         const technicianListDenied = await runAiTool("search_technicians", { query: "Technicien" }, technicianContext);
-        assert.match(technicianListDenied.error, /réservé aux administrateurs/);
+        assert.match(technicianListDenied.error, /Accès à l'équipe refusé/);
         const technicianCreateDenied = await runAiTool("create_client", { nom: "Client interdit au technicien" }, {
             ...technicianContext, toolCallId: "integration-ai-tech-create-client",
         });
