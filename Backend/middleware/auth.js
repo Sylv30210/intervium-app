@@ -56,10 +56,13 @@ function decodeSession(req) {
     const impersonatedCompanyId = payload.impersonated_company_id == null
         ? null
         : Number(payload.impersonated_company_id);
+    const sessionVersion = payload.session_version == null ? 0 : Number(payload.session_version);
 
     if (
         !Number.isSafeInteger(id) ||
         !Number.isSafeInteger(entrepriseId) ||
+        !Number.isSafeInteger(sessionVersion) ||
+        sessionVersion < 0 ||
         (impersonatedCompanyId !== null && !Number.isSafeInteger(impersonatedCompanyId)) ||
         typeof payload.nom !== "string" ||
         !ALLOWED_ROLES.has(payload.role)
@@ -75,6 +78,7 @@ function decodeSession(req) {
         impersonated_company_id: impersonatedCompanyId,
         support_expires_at: typeof payload.support_expires_at === "number" ? payload.support_expires_at : null,
         support_write_until: typeof payload.support_write_until === "number" ? payload.support_write_until : null,
+        session_version: sessionVersion,
         role: payload.role,
         nom: payload.nom,
     };
@@ -94,7 +98,7 @@ export async function verifyToken(req, res, next) {
     try {
         const sessionUser = decodeSession(req);
         const result = await pool.query(
-            `SELECT id, entreprise_id, role, nom, conditions_version
+            `SELECT id, entreprise_id, role, nom, conditions_version, session_version
              FROM utilisateurs
              WHERE id = $1 AND actif = TRUE
                AND entreprise_id = $2`,
@@ -103,6 +107,9 @@ export async function verifyToken(req, res, next) {
         const activeUser = result.rows[0];
         if (!activeUser) {
             return res.status(401).json({ error: "Compte désactivé ou session invalide." });
+        }
+        if (Number(activeUser.session_version ?? 0) !== sessionUser.session_version) {
+            return res.status(401).json({ error: "Session révoquée. Veuillez vous reconnecter." });
         }
 
         const now = Math.floor(Date.now() / 1000);
@@ -118,6 +125,7 @@ export async function verifyToken(req, res, next) {
             support_write: supportActive && sessionUser.support_write_until > now,
             role: activeUser.role,
             nom: activeUser.nom,
+            session_version: Number(activeUser.session_version ?? 0),
             consent_required: activeUser.conditions_version !== CURRENT_TERMS_VERSION,
         };
         if (req.user.consent_required
