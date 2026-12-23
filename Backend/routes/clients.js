@@ -143,6 +143,7 @@ router.get("/:id", async (req, res) => {
         const client = await accessibleClient(id, req.user);
         if (!client) return res.status(404).json({ error: "Client introuvable." });
 
+        const canViewAllEquipment = await technicianCanViewAll(req.user, "view_all_equipment");
         const interventionValues = [id, req.user.entreprise_id, limit, offset];
         const technicianFilter = req.user.role === "TECHNICIEN"
             ? `AND i.technicien_id = $5`
@@ -168,8 +169,15 @@ router.get("/:id", async (req, res) => {
                     LIMIT 1
                  ) last_i ON TRUE
                  WHERE e.client_id = $1 AND e.entreprise_id = $2
+                   AND ($3::boolean OR EXISTS (
+                       SELECT 1 FROM interventions assigned_i
+                       WHERE assigned_i.equipement_id = e.id
+                         AND assigned_i.client_id = e.client_id
+                         AND assigned_i.entreprise_id = e.entreprise_id
+                         AND assigned_i.technicien_id = $4
+                   ))
                  ORDER BY e.type ASC NULLS LAST, e.modele ASC NULLS LAST, e.id ASC`,
-                [id, req.user.entreprise_id]
+                [id, req.user.entreprise_id, canViewAllEquipment, req.user.id]
             ),
             pool.query(
                 `SELECT i.id, i.titre, i.description, i.compte_rendu, i.statut,
