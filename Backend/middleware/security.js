@@ -40,6 +40,9 @@ export function verifyRequestOrigin(req, res, next) {
     if (fetchSite && !["same-origin", "same-site", "none"].includes(fetchSite)) {
         return res.status(403).json({ error: "Contexte de navigation non autorisé." });
     }
+    if (!origin && !referer && fetchSite && fetchSite !== "same-origin") {
+        return res.status(403).json({ error: "Origine exacte de la requête non vérifiable." });
+    }
     if (origin && !allowed.has(origin)) {
         return res.status(403).json({ error: "Origine de la requête non autorisée." });
     }
