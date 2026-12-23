@@ -631,3 +631,13 @@ html[data-theme="dark"] button.danger,html.theme-dark button.danger{background:v
 html[data-theme="dark"] .field input,html[data-theme="dark"] .field select,html[data-theme="dark"] .field textarea,html.theme-dark .field input,html.theme-dark .field select,html.theme-dark .field textarea{background:var(--color-input-surface);border-color:var(--color-border-strong);color:var(--color-text)}
 html[data-theme="dark"] .badge,html.theme-dark .badge{background:var(--color-status-info-bg);color:var(--color-status-info-text)}
 html[data-theme="dark"] .badge.off,html.theme-dark .badge.off{background:var(--color-status-neutral-bg);color:var(--color-status-neutral-text)}
+
+
+/* Mobile topbar: allow action wrapping */
+@media(max-width:768px){
+  .topbar{flex-wrap:wrap;min-width:0}
+  .topbar>div:first-child{flex:1 1 120px;min-width:0}
+  .topbar-actions{flex:1 1 auto;min-width:0;max-width:100%;justify-content:flex-end;flex-wrap:wrap;gap:6px}
+  .topbar-actions>button{flex:0 0 44px;width:44px;min-width:44px;padding-inline:0}
+  .topbar-actions>.primary{flex:0 1 auto;width:auto;min-width:88px;padding-inline:10px;white-space:normal}
+}
