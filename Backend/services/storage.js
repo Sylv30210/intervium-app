@@ -81,12 +81,12 @@ async function persistImage(buffer, folder, extension) {
     return `${UPLOADS_PUBLIC_PATH}/${folder}/${filename}`;
 }
 
-function cloudinaryAssetReference(publicUrl) {
+export function cloudinaryAssetReference(publicUrl) {
     try {
         const url = new URL(publicUrl);
         if (url.hostname !== "res.cloudinary.com") return null;
         const match = url.pathname.match(
-            /^\/[^/]+\/image\/(upload|private|authenticated)\/(?:s--[^/]+--\/)?(?:v\\d+\/)?(.+)$/
+            /^\/[^/]+\/image\/(upload|private|authenticated)\/(?:s--[^/]+--\/)?(?:v[0-9]+\/)?(.+)$/
         );
         if (!match) return null;
         const assetPath = decodeURIComponent(match[2]);
