@@ -449,6 +449,8 @@ async function loadAllData() {
 }
 
 function renderMain(view = "dashboard") {
+    // Keep the active tutorial mounted when a view is refreshed after async data loads.
+    const onboardingRoot = document.getElementById("onboarding-root");
     currentView = view;
     const mobileNavigation = renderMobileNavigation(view);
     const sessionCompany = currentEntreprise?.nom || "Votre entreprise";
@@ -462,6 +464,8 @@ function renderMain(view = "dashboard") {
       <main class="main">${currentUser.support_session ? `<div class="support-banner"><strong>Assistance : vous consultez ${escapeHtml(currentEntreprise?.nom || "une entreprise")}</strong><span>${currentUser.support_session.write_enabled ? "Écriture temporaire activée" : "Lecture seule"}</span><button id="leave-support" class="secondary" type="button">Quitter l’entreprise</button></div>` : ""}<header class="topbar"><div><h1>${titleForView(view)}</h1><div class="muted">Données de ${escapeHtml(currentEntreprise?.nom || "votre entreprise")}</div></div><div class="topbar-actions"><button class="secondary icon-only" id="open-intervium-ai" aria-label="Ouvrir Intervium AI" title="Intervium AI">${icon("sparkles")}</button><button class="secondary icon-only" id="global-search" aria-label="Recherche globale" title="Recherche globale">${icon("search")}</button><button class="secondary notification-button icon-only" id="open-notifications" aria-label="Notifications" title="Notifications">${icon("alert")}<span id="notification-count" class="notification-count hidden">0</span></button>${adminButtonFor(view)}</div></header><div id="view">${renderView(view)}</div></main>
       <nav class="bottom-nav" aria-label="Navigation principale" data-mobile-nav>${mobileNavigation}</nav>
     </div><div id="modal-root"></div><div id="onboarding-root"></div>`;
+    const renderedOnboardingRoot = document.getElementById("onboarding-root");
+    if (onboardingRoot && renderedOnboardingRoot) renderedOnboardingRoot.replaceWith(onboardingRoot);
 
     document.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => navigateTo(button.dataset.view)));
     document.querySelectorAll("[data-install-app]").forEach((button) => button.addEventListener("click", installIntervium));
