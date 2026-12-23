@@ -641,6 +641,7 @@ router.get("/:id/pdf", async (req, res) => {
 router.post("/:id/email-preview", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res) => {
     const id = positiveId(req.params.id);
     if (!id) return res.status(400).json({ error: "Identifiant intervention invalide." });
+    if (req.user.role === "TECHNICIEN" && !(await getTechnicianPermissions(req.user)).send_reports) return res.status(403).json({ error: "Vous n’êtes pas autorisé à envoyer des rapports." });
     try {
         const result = await pool.query(
             `SELECT i.*, e.nom AS entreprise_nom, e.report_settings AS entreprise_report_settings,
