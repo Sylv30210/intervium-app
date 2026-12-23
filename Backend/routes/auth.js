@@ -23,6 +23,18 @@ const authRateLimit = createPersistentRateLimiter({
     max: 12,
     message: "Trop de tentatives. Réessayez dans quelques minutes.",
 });
+const authAccountRateLimit = createPersistentRateLimiter({
+    name: "auth-account",
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    message: "Trop de tentatives pour ce compte. Réessayez dans quelques minutes.",
+    keyGenerator: (req) => {
+        const email = typeof req.body?.email === "string"
+            ? req.body.email.trim().toLowerCase().slice(0, 254)
+            : "";
+        return email || `ip:${req.ip || req.socket.remoteAddress || "unknown"}`;
+    },
+});
 const publicRegistrationEnabled = process.env.PUBLIC_REGISTRATION_ENABLED === "true";
 
 function companyPayload(row) {
@@ -80,13 +92,14 @@ function signSession(user, support = {}) {
         entreprise_id: user.home_entreprise_id ?? user.entreprise_id,
         nom: user.nom,
         role: user.role,
+        session_version: Number(user.session_version ?? 0),
         ...(support.impersonated_company_id ? support : {}),
     }, process.env.JWT_SECRET, { algorithm: "HS256", expiresIn: "24h" });
 }
 
 router.get("/config", (_req, res) => res.json({ public_registration_enabled: publicRegistrationEnabled }));
 
-router.post("/register", authRateLimit, optionalAuth, async (req, res) => {
+router.post("/register", authRateLimit, authAccountRateLimit, optionalAuth, async (req, res) => {
     const nom = typeof req.body.nom === "string" ? req.body.nom.trim() : "";
     const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
     const password = typeof req.body.password === "string" ? req.body.password : "";
@@ -167,7 +180,7 @@ router.post("/register", authRateLimit, optionalAuth, async (req, res) => {
     }
 });
 
-router.post("/login", authRateLimit, async (req, res) => {
+router.post("/login", authRateLimit, authAccountRateLimit, async (req, res) => {
     const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
     const password = typeof req.body.password === "string" ? req.body.password : "";
     const totpCode = typeof req.body.totp_code === "string" ? req.body.totp_code.replace(/\s/g, "") : "";
@@ -184,7 +197,7 @@ router.post("/login", authRateLimit, async (req, res) => {
     try {
         const result = await pool.query(
             `SELECT id, entreprise_id, nom, email, password, role, doit_changer_mot_de_passe,
-                    conditions_version, cookies_choice, onboarding_completed, signature_url, permissions, totp_secret_chiffre, totp_active
+                    conditions_version, cookies_choice, onboarding_completed, signature_url, permissions, totp_secret_chiffre, totp_active, session_version
              FROM utilisateurs
              WHERE email = $1 AND actif = TRUE
              LIMIT 1`,
@@ -262,10 +275,12 @@ router.put("/password", verifyToken, authRateLimit, async (req, res) => {
         }
         const hashedPassword = await bcrypt.hash(newPassword, 12);
         await pool.query(
-            "UPDATE utilisateurs SET password = $1, doit_changer_mot_de_passe = FALSE, updated_at = NOW() WHERE id = $2 AND (entreprise_id = $3 OR role = 'SUPER_DEVELOPPEUR')",
+            "UPDATE utilisateurs SET password = $1, session_version = session_version + 1, doit_changer_mot_de_passe = FALSE, updated_at = NOW() WHERE id = $2 AND (entreprise_id = $3 OR role = 'SUPER_DEVELOPPEUR')",
             [hashedPassword, req.user.id, req.user.home_entreprise_id]
         );
         await logActivity({ user: req.user, action: "UPDATE", resourceType: "utilisateur", resourceId: req.user.id, summary: "Mot de passe modifié." });
+        const { maxAge: _maxAge, ...clearOptions } = sessionCookieOptions();
+        res.clearCookie(COOKIE_NAME, clearOptions);
         return res.status(204).send();
     } catch (error) {
         console.error("Échec de la modification du mot de passe", error);
@@ -558,7 +573,7 @@ router.patch("/users/:id/status", verifyToken, requireRole(["ADMIN"]), async (re
     try {
         const result = await pool.query(
             `UPDATE utilisateurs
-             SET actif = $1, updated_at = NOW()
+             SET actif = $1, session_version = session_version + 1, updated_at = NOW()
              WHERE id = $2 AND entreprise_id = $3 AND role = 'TECHNICIEN'
              RETURNING id, entreprise_id, nom, email, role, actif, signature_url, created_at, updated_at`,
             [req.body.actif, id, req.user.entreprise_id]
@@ -596,7 +611,7 @@ router.patch("/users/:id", verifyToken, requireRole(["ADMIN"]), async (req, res)
         }
         if (password) {
             values.push(await bcrypt.hash(password, 12));
-            assignments.push(`password = $${values.length}`, "doit_changer_mot_de_passe = FALSE");
+            assignments.push(`password = ${values.length}`, "session_version = session_version + 1", "doit_changer_mot_de_passe = FALSE");
         }
         if (permissions !== undefined) {
             values.push(JSON.stringify(permissions));
@@ -625,7 +640,7 @@ router.patch("/users/:id/email", verifyToken, requireRole(["ADMIN"]), async (req
     if (!Number.isSafeInteger(id) || id <= 0 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Adresse email invalide." });
     try {
         const result = await pool.query(
-            `UPDATE utilisateurs SET email=$1, updated_at=NOW()
+            `UPDATE utilisateurs SET email=$1, session_version=session_version + 1, updated_at=NOW()
              WHERE id=$2 AND entreprise_id=$3 AND role='TECHNICIEN'
              RETURNING id, entreprise_id, nom, email, role, actif, signature_url, created_at, updated_at`,
             [email, id, req.user.entreprise_id]
