@@ -1460,10 +1460,15 @@ function openSettings() {
           <div class="field"><label>Taille du logo dans le PDF (%)</label><input name="logo_scale" type="number" min="60" max="140" value="${escapeHtml(reportSettings.logo_scale || 100)}"><span class="field-help">Réglage global entreprise, de 60 % à 140 %.</span></div>
           <div class="field"><label>Dernier numéro papier utilisé en ${reportNumberYear}</label><input name="report_number_start_sequence" type="number" min="0" max="9999" value="${escapeHtml(reportSettings.report_number_start_sequence || 0)}"><span class="field-help">Exemple : indiquez 120 si le dernier rapport papier est le n° 120 ; le prochain rapport Intervium sera ${reportNumberYear}-0121. La numérotation repart par année.</span></div>
           <div class="field"><label>Texte du pied de page</label><input name="footer_text" maxlength="240" placeholder="Ex. Merci pour votre confiance" value="${escapeHtml(reportSettings.footer_text || "")}"><span class="field-help">Variables disponibles : {numero}, {client}, {materiel}, {date}, {adresse}, {entreprise}, {titre}.</span></div>
-          <div class="field"><label>Objet par défaut des e-mails de rapport</label><input name="default_email_subject" maxlength="255" placeholder="Rapport {numero} - {client} - {materiel}" value="${escapeHtml(reportSettings.default_email_subject || "Rapport {numero} - {client} - {materiel}")}"><span class="field-help">Variables disponibles : {numero}, {client}, {materiel}, {date}, {adresse}, {entreprise}, {titre}.</span></div>
-          <div class="field"><label>Texte par défaut des e-mails de rapport</label><textarea name="default_email_message" rows="6" maxlength="1200" placeholder="Bonjour,\n\nVeuillez trouver ci-joint le rapport « {titre} ».\n\nCordialement,\n{entreprise}">${escapeHtml(reportSettings.default_email_message || "")}</textarea><span class="field-help">Variables disponibles : {numero}, {client}, {materiel}, {date}, {adresse}, {entreprise}, {titre}.</span></div>
           <div class="field"><label><input name="show_intervium" type="checkbox" ${reportSettings.show_intervium ? "checked" : ""}> Afficher discrètement « Généré avec Intervium »</label></div>
-          <button class="primary wide" type="submit">Enregistrer l’identité des PDF</button>
+          <button class="primary wide" type="submit">Enregistrer les paramètres PDF</button>
+        </form>
+        <form id="company-email-settings" class="settings-intro" data-settings-section="sending">
+          <strong>Envoi des rapports par e-mail</strong>
+          <p class="muted">Personnalisez l’objet et le message utilisés par défaut lors de l’envoi d’un rapport.</p>
+          <div class="field"><label>Objet par défaut</label><input name="default_email_subject" maxlength="255" placeholder="Rapport {numero} - {client} - {materiel}" value="${escapeHtml(reportSettings.default_email_subject || "Rapport {numero} - {client} - {materiel}")}"><span class="field-help">Variables disponibles : {numero}, {client}, {materiel}, {date}, {adresse}, {entreprise}, {titre}.</span></div>
+          <div class="field"><label>Message par défaut</label><textarea name="default_email_message" rows="6" maxlength="1200" placeholder="Bonjour,\n\nVeuillez trouver ci-joint le rapport « {titre} ».\n\nCordialement,\n{entreprise}">${escapeHtml(reportSettings.default_email_message || "")}</textarea><span class="field-help">Variables disponibles : {numero}, {client}, {materiel}, {date}, {adresse}, {entreprise}, {titre}.</span></div>
+          <button class="primary wide" type="submit">Enregistrer les paramètres d’envoi</button>
         </form>` : "";
     const developerSettings = currentUser.is_super_developer ? `<section class="settings-intro" data-settings-section="admin"><strong>Super-développeur</strong><p>Entreprise consultée : <strong>${escapeHtml(currentEntreprise?.nom || "")}</strong></p><div class="field"><label>Ouvrir une session d’assistance (30 minutes)</label><select id="developer-company"><option value="">Choisir une entreprise</option>${platformCompanies.map((company) => `<option value="${company.id}" ${String(company.id) === String(currentUser.support_session?.company_id) ? "selected" : ""}>${escapeHtml(company.nom)}</option>`).join("")}</select></div>${currentUser.support_session && !currentUser.support_session.write_enabled ? '<button class="secondary wide" id="elevate-support" type="button">Autoriser l’écriture pendant 10 minutes</button>' : ""}<p class="muted">Lecture seule par défaut. Toutes les ouvertures et élévations sont journalisées. Les suppressions et la gestion des accès restent interdites.</p></section>` : "";
     const personalSignatureSettings = ["ADMIN", "TECHNICIEN"].includes(currentUser.role) ? `
@@ -1634,6 +1639,7 @@ function openSettings() {
     });
     updateInstallUi();
     document.getElementById("company-pdf-settings")?.addEventListener("submit", saveCompanyReportSettings);
+    document.getElementById("company-email-settings")?.addEventListener("submit", saveCompanyReportSettings);
     bindFileUpload(document.querySelector("#company-logo-file")?.closest("[data-file-upload]"), { onChange: (file, component) => {
         const input = component.querySelector("input");
         if (!file) return;
@@ -1813,17 +1819,17 @@ async function saveCompanyReportSettings(event) {
                 const logoResult = await api("/uploads/company-logo", { method: "POST", body: logoData });
                 currentEntreprise = logoResult.entreprise;
             }
-            const values = Object.fromEntries(new FormData(form));
-            values.logo_scale = Number(values.logo_scale || 100);
-            values.report_number_start_sequence = Number(values.report_number_start_sequence || 0);
-            values.show_intervium = form.elements.show_intervium.checked;
+            const values = { ...(currentEntreprise?.report_settings || {}), ...Object.fromEntries(new FormData(form)) };
+            if (form.elements.logo_scale) values.logo_scale = Number(form.elements.logo_scale.value || 100);
+            if (form.elements.report_number_start_sequence) values.report_number_start_sequence = Number(form.elements.report_number_start_sequence.value || 0);
+            if (form.elements.show_intervium) values.show_intervium = form.elements.show_intervium.checked;
             const result = await api("/auth/company", {
                 method: "PUT",
                 body: JSON.stringify({ report_settings: values }),
             });
             currentEntreprise = result.entreprise;
             closeModal();
-            toast("Identité des rapports PDF enregistrée.");
+            toast(form.id === "company-email-settings" ? "Paramètres d’envoi enregistrés." : "Paramètres PDF enregistrés.");
         } catch (error) { toast(error.message, true); }
     });
 }
