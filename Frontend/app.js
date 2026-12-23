@@ -2861,8 +2861,15 @@ async function submitForm(event, path, view) {
 }
 
 async function openIntervention(id) {
-    const item = interventions.find((entry) => String(entry.id) === String(id));
-    if (!item) return;
+    let item = interventions.find((entry) => String(entry.id) === String(id));
+    if (!item) {
+        try {
+            item = await api(`/interventions/${encodeURIComponent(id)}`);
+            interventions.push(item);
+        } catch (error) {
+            return toast(`Impossible d’ouvrir ce rapport : ${error.message}`, true);
+        }
+    }
     const neighbors = await api(`/interventions/${item.id}/neighbors`).catch(() => null);
     if (currentUser.role === "CLIENT") {
         modal("Rapport", `${reportNavigation(neighbors)}<p><strong>${escapeHtml(item.titre)}</strong><br><span class="muted">${escapeHtml(item.client_nom)} · ${formatDate(item.date_intervention)}</span></p><div class="field"><label>Description</label><p>${escapeHtml(item.description || "Aucune description.")}</p></div><div class="field"><label>Compte-rendu</label><p>${escapeHtml(item.compte_rendu || "Compte-rendu non disponible.")}</p></div>${reportDataSummary(item)}${mediaGallery(item)}${pdfButton(item)}`);
