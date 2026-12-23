@@ -285,3 +285,15 @@ html[data-theme="glass"] .collection-loading,html.theme-glass .collection-loadin
 html[data-theme="glass"] .collection-loading-row,html.theme-glass .collection-loading-row{background:rgba(255,255,255,.62);border-color:rgba(148,163,184,.3)}
 @media(max-width:768px){.collection-loading{padding:68px 8px 12px}.collection-loading-row{grid-template-columns:52px minmax(0,1fr) 66px;gap:8px;min-height:58px;padding:10px}.collection-loading-row .collection-skeleton-small{display:none}}
 @media(prefers-reduced-motion:reduce){.collection-skeleton{animation:none;opacity:.72}}
+
+/* Progression réelle des imports de photos */
+.upload-progress{display:grid;gap:7px;margin:12px 0;padding:12px 14px;border:1px solid #bfdbfe;border-radius:12px;background:#eff6ff}
+.upload-progress[hidden]{display:none}
+.upload-progress-track{height:9px;overflow:hidden;border-radius:99px;background:#dbeafe}
+.upload-progress-bar{display:block;width:0;height:100%;border-radius:inherit;background:#2563eb;transition:width .16s ease-out}
+.upload-progress-label{margin:0;color:#1e40af;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+html[data-theme="dark"] .upload-progress,html.theme-dark .upload-progress{background:#142640;border-color:#31517b}
+html[data-theme="dark"] .upload-progress-track,html.theme-dark .upload-progress-track{background:#263e60}
+html[data-theme="dark"] .upload-progress-label,html.theme-dark .upload-progress-label{color:#bfdbfe}
+html[data-theme="glass"] .upload-progress,html.theme-glass .upload-progress{background:rgba(219,234,254,.35);border-color:rgba(96,165,250,.4)}
+@media(prefers-reduced-motion:reduce){.upload-progress-bar{transition:none}}
