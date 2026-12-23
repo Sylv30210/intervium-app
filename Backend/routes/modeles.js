@@ -116,6 +116,7 @@ function validateSections(value) {
             unit: optionalText(source.unit, 30),
             dateMode: source.dateMode === "datetime-local" ? "datetime-local" : "date",
             maxPhotos: Math.min(20, Math.max(1, Math.round(optionalNumber(source.maxPhotos, source.type === "photo" ? 1 : 5)))),
+            showWhenEmpty: source.showWhenEmpty === true,
         });
     }
     return sections;
