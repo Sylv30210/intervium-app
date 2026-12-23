@@ -41,9 +41,9 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
     const firstCompany = await pool.query("INSERT INTO entreprises(nom) VALUES('Tenant A') RETURNING id");
     const secondCompany = await pool.query("INSERT INTO entreprises(nom) VALUES('Tenant B') RETURNING id");
     const admin = await pool.query(
-        `INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version)
-         VALUES($1,'Admin A','admin-a@example.test',$2,'ADMIN','2026-07-17') RETURNING id`,
-        [firstCompany.rows[0].id, hash]
+        `INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version,totp_secret_chiffre,totp_active)
+         VALUES($1,'Admin A','admin-a@example.test',$2,'ADMIN','2026-07-17',$3,TRUE) RETURNING id`,
+        [firstCompany.rows[0].id, hash, adminTotpEncrypted]
     );
     await pool.query(
         `INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version)
