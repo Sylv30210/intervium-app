@@ -664,3 +664,11 @@ html[data-theme="dark"] .badge.off,html.theme-dark .badge.off{background:var(--c
 .notification-count{top:-4px;right:-4px;z-index:2;min-width:20px;min-height:20px;line-height:20px;pointer-events:none}
 @media(max-width:768px){.topbar{align-items:center;column-gap:12px;row-gap:10px}.topbar>div:first-child{flex:1 1 140px}.topbar-actions{flex:0 1 auto;gap:8px;overflow:visible}.topbar-actions>button{flex:0 0 44px;width:44px;min-width:44px;height:44px}.topbar-actions>.primary{flex:0 1 auto;width:auto;min-width:96px;min-height:44px;padding-inline:12px;white-space:nowrap}}
 @media(prefers-reduced-motion:reduce){.topbar-actions>button{transition:none}}
+
+/* Report number and copy action stay together in mobile report cards */
+.report-number-line{display:inline-flex;align-items:center;gap:6px;max-width:100%;vertical-align:middle}
+.report-number-line>strong{min-width:0;overflow-wrap:anywhere}
+.report-number-line .copy-value-button{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;width:32px;min-width:32px;height:32px;min-height:32px;margin:0;padding:4px;vertical-align:middle}
+.report-title-line{display:block;min-width:0;margin-top:4px;overflow-wrap:anywhere}
+@media(max-width:768px){.report-number-line .copy-value-button{width:44px;min-width:44px;height:44px;min-height:44px}}
+@media(prefers-reduced-motion:reduce){.report-number-line .copy-value-button{transition:none}}
