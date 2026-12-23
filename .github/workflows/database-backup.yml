@@ -1,0 +1,76 @@
+name: Encrypted database backup
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: intervium-database-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+      AWS_REGION: ${{ vars.BACKUP_AWS_REGION }}
+      S3_BACKUP_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+      BACKUP_OUTPUT_DIR: ${{ runner.temp }}/intervium-backups
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Backend/package-lock.json
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Install backend dependencies
+        working-directory: Backend
+        run: npm ci
+
+      - name: Create encrypted backup
+        working-directory: Backend
+        run: npm run backup:create
+
+      - name: Verify encrypted backup
+        working-directory: Backend
+        run: |
+          set -euo pipefail
+          BACKUP_FILE="$(find "$BACKUP_OUTPUT_DIR" -maxdepth 1 -type f -name 'intervium-*.dump.enc' -print -quit)"
+          test -n "$BACKUP_FILE"
+          npm run backup:verify -- "$BACKUP_FILE"
+          echo "BACKUP_FILE=$BACKUP_FILE" >> "$GITHUB_ENV"
+
+      - name: Validate backup destination configuration
+        run: |
+          test -n "$AWS_REGION"
+          test -n "$S3_BACKUP_BUCKET"
+          test -n "${{ secrets.BACKUP_AWS_ROLE_ARN }}"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.BACKUP_AWS_ROLE_ARN }}
+          aws-region: ${{ vars.BACKUP_AWS_REGION }}
+
+      - name: Upload encrypted backup to S3
+        run: |
+          set -euo pipefail
+          OBJECT_KEY="intervium/$(basename "$BACKUP_FILE")"
+          aws s3 cp "$BACKUP_FILE" "s3://$S3_BACKUP_BUCKET/$OBJECT_KEY" --sse AES256 --only-show-errors
+          aws s3api head-object --bucket "$S3_BACKUP_BUCKET" --key "$OBJECT_KEY" >/dev/null
