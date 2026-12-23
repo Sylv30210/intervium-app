@@ -104,6 +104,9 @@ export function rateLimitSessionIdentity(req) {
 export async function verifyToken(req, res, next) {
     try {
         const sessionUser = decodeSession(req);
+        if (!sessionUser.session_id) {
+            return res.status(401).json({ error: "Ancienne session expirée. Veuillez vous reconnecter." });
+        }
         const result = await pool.query(
             `SELECT id, entreprise_id, role, nom, conditions_version, session_version, totp_active
              FROM utilisateurs
@@ -118,7 +121,7 @@ export async function verifyToken(req, res, next) {
         if (Number(activeUser.session_version ?? 0) !== sessionUser.session_version) {
             return res.status(401).json({ error: "Session révoquée. Veuillez vous reconnecter." });
         }
-        if (activeUser.role === "ADMIN" && activeUser.totp_active !== true) {
+        if (["ADMIN", "SUPER_DEVELOPPEUR"].includes(activeUser.role) && activeUser.totp_active !== true) {
             return res.status(401).json({ error: "La double authentification doit être configurée avant de continuer.", code: "MFA_SETUP_REQUIRED" });
         }
         if (sessionUser.session_id) {
