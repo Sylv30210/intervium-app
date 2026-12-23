@@ -1101,7 +1101,7 @@ function onboardingSteps() {
             title: "Planning",
             text: "Le planning permet de suivre les interventions à venir et leur statut.",
             view: "planning",
-            selector: '[data-view="planning"]',
+            selector: null,
             items: [
                 "Ouvre une intervention pour compléter son rapport.",
                 "Les statuts gardent l’équipe alignée.",
