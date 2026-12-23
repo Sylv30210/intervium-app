@@ -670,8 +670,8 @@ function renderView(view) {
 function renderDashboard() {
     const isClient = currentUser.role === "CLIENT";
     const stats = [
-        { key: "reports", label: isClient ? "Mes rapports" : "Rapports", value: dashboardStats.reports },
-        { key: "finished", label: "Terminés", value: dashboardStats.finished },
+        { key: "reports", label: isClient ? "Mes rapports" : "Rapports suivis", value: dashboardStats.reports, primary: true },
+        { key: "finished", label: "Terminés", value: dashboardStats.finished, secondary: true },
         { key: "clients", label: "Clients", value: dashboardStats.visible_clients, secondary: true },
         { key: "equipment", label: "Matériels", value: dashboardStats.visible_equipments, secondary: true },
     ];
@@ -705,14 +705,14 @@ function renderDashboard() {
         ? `<button class="dashboard-secondary-action" type="button" data-quick-view="interventions">${icon("documents")} Voir tous mes rapports</button>`
         : `<div class="dashboard-actions">${canCreate ? `<button class="primary dashboard-primary-action" data-quick-action="intervention" type="button">${icon("plus")} Nouvelle intervention</button>` : ""}<button class="secondary dashboard-secondary-action" data-quick-view="planning" type="button">${icon("calendar")} Planning</button></div>`;
     const listContent = displayedItems.length
-        ? `<div class="dashboard-list">${displayedItems.map(({ item, date }) => {
+        ? `<div class="dashboard-list${showingUpcoming ? " is-upcoming" : ""}">${displayedItems.map(({ item, date }) => {
             const dateText = formatDate(item.date_intervention);
             const timeText = item.heure ? String(item.heure).slice(0, 5) : "";
             const title = item.titre || "Intervention sans titre";
             const detail = isClient
                 ? (item.numero_rapport || "Rapport") + (item.technicien_nom ? ` · ${item.technicien_nom}` : "")
                 : [item.client_nom, equipmentLabel(item)].filter(Boolean).join(" · ");
-            return `<button class="dashboard-list-item" type="button" data-edit-intervention="${escapeHtml(item.id)}">
+            return `<button class="dashboard-list-item${showingUpcoming ? " is-upcoming-item" : ""}" type="button" data-edit-intervention="${escapeHtml(item.id)}" aria-label="Ouvrir ${escapeHtml(title)} — ${escapeHtml(dateText)} ${escapeHtml(timeText)}">
                 <span class="dashboard-date"><strong>${escapeHtml(dateText)}</strong>${timeText ? `<span>${escapeHtml(timeText)}</span>` : ""}</span>
                 <span class="dashboard-item-main"><strong>${escapeHtml(title)}</strong><span>${escapeHtml(detail)}</span></span>
                 <span class="dashboard-item-status badge">${escapeHtml(statusLabel(item.statut))}</span>
@@ -729,7 +729,7 @@ function renderDashboard() {
             ${quickActions}
         </section>
         <section class="stats dashboard-stats" aria-label="Indicateurs d’activité">
-            ${stats.map((stat) => `<div class="stat${stat.secondary ? " stat-secondary" : ""}" data-dashboard-stat="${stat.key}"><span class="muted">${stat.label}</span><strong data-count-up="${Number(stat.value) || 0}">0</strong></div>`).join("")}
+            ${stats.map((stat) => `<div class="stat${stat.primary ? " stat-primary" : ""}${stat.secondary ? " stat-secondary" : ""}" data-dashboard-stat="${stat.key}"><span class="muted">${stat.label}</span><strong data-count-up="${Number(stat.value) || 0}">0</strong></div>`).join("")}
         </section>
         <section class="panel dashboard-panel">
             <div class="panel-head dashboard-panel-head"><div><h2>${sectionTitle}</h2><p class="muted">${sectionHint}</p></div><button class="dashboard-view-all" type="button" data-quick-view="interventions">Tout voir</button></div>
