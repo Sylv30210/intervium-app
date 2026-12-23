@@ -55,17 +55,26 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         .send({ email: "admin-b@example.test", password })
         .expect(200);
     assert.equal(setupStart.body.mfa_setup_required, true);
-    const setupSecret = await setupAgent.post("/api/auth/totp/setup")
+    await setupAgent.post("/api/auth/totp/skip")
         .send({ setup_token: setupStart.body.setup_token })
+        .expect(204);
+    await setupAgent.get("/api/auth/me").expect(200);
+
+    const optionalSetupStart = await request.agent(app).post("/api/auth/login")
+        .send({ email: "admin-b@example.test", password })
+        .expect(200);
+    const setupSecret = await request.agent(app).post("/api/auth/totp/setup")
+        .send({ setup_token: optionalSetupStart.body.setup_token })
         .expect(200);
     const setupCode = await generate({ secret: setupSecret.body.secret });
-    await setupAgent.post("/api/auth/totp/confirm")
-        .send({ setup_token: setupStart.body.setup_token, code: setupCode })
+    await request(app).post("/api/auth/totp/confirm")
+        .send({ setup_token: optionalSetupStart.body.setup_token, code: setupCode })
         .expect(200);
-    await setupAgent.post("/api/auth/login")
+    const enrolledAdmin = request.agent(app);
+    await enrolledAdmin.post("/api/auth/login")
         .send({ email: "admin-b@example.test", password, totp_code: await generate({ secret: setupSecret.body.secret }) })
         .expect(200);
-    await setupAgent.get("/api/auth/me").expect(200);
+    await enrolledAdmin.get("/api/auth/me").expect(200);
 
     const agent = request.agent(app);
     await agent.post("/api/auth/login").send({ email: "admin-a@example.test", password, totp_code: adminTotpCode }).expect(200);
