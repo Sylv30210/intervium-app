@@ -1519,11 +1519,12 @@ async function openInterviumAi({ interventionId = null } = {}) {
     modal("Intervium AI", `<div class="ai-chat"><div class="empty"><span class="spinner"></span> Chargement des conversations…</div></div>`, { trackDirty: false });
     try { aiConversations = (await api("/ai/conversations")).conversations; }
     catch (error) { return document.querySelector(".ai-chat").innerHTML = `<div class="error">${escapeHtml(error.message)}</div>`; }
+    const renderAiText = (text) => escapeHtml(text).replace(/(\/api\/interventions\/\d+\/pdf)/g, '<a href="$1" target="_blank" rel="noopener">Ouvrir le PDF</a>');
     const renderMessages = () => {
         const container = document.getElementById("ai-messages");
         if (!container) return;
         container.innerHTML = aiSessionMessages.length
-            ? aiSessionMessages.map((entry) => `<article class="ai-message ai-message-${entry.role}"><strong>${entry.role === "user" ? "Vous" : "Intervium AI"}</strong><p>${escapeHtml(entry.text)}</p></article>`).join("")
+            ? aiSessionMessages.map((entry) => `<article class="ai-message ai-message-${entry.role}"><strong>${entry.role === "user" ? "Vous" : "Intervium AI"}</strong><p>${renderAiText(entry.text)}</p></article>`).join("")
             : '<p class="muted ai-empty">Posez une question ou demandez à Intervium IA d’effectuer une opération dans Intervium.</p>';
         container.scrollTop = container.scrollHeight;
     };
