@@ -292,7 +292,7 @@ router.delete("/user-signature/:user_id", verifyToken, requireRole(["ADMIN"]), a
 
 async function canModifyIntervention(interventionId, user) {
     const result = await pool.query(
-        `SELECT i.technicien_id, i.signature_url,
+        `SELECT i.technicien_id, i.signature_url, i.report_locked_at,
                 COALESCE(m.sections, i.modele_rapport_snapshot->'sections') AS report_sections,
                 (SELECT COUNT(*)::INTEGER FROM photos p
                  WHERE p.intervention_id = i.id AND p.entreprise_id = i.entreprise_id) AS photo_count
@@ -304,10 +304,18 @@ async function canModifyIntervention(interventionId, user) {
     );
     const intervention = result.rows[0];
 
-    if (!intervention || user.role === "CLIENT") return null;
+    if (!intervention || user.role === "CLIENT" || intervention.report_locked_at) return null;
     if (user.role === "ADMIN") return intervention;
-
-    return Number(intervention.technicien_id) === Number(user.id) ? intervention : null;
+    if (user.role !== "TECHNICIEN") return null;
+    const permissionResult = await pool.query(
+        "SELECT permissions FROM utilisateurs WHERE id = $1 AND entreprise_id = $2 AND role = 'TECHNICIEN'",
+        [user.id, user.entreprise_id]
+    );
+    const permissions = permissionResult.rows[0]?.permissions || {};
+    const own = Number(intervention.technicien_id) === Number(user.id);
+    return (own ? permissions.edit_own_reports === true : permissions.edit_all_reports === true)
+        ? intervention
+        : null;
 }
 
 router.post("/photo/:intervention_id", verifyToken, receivePhoto, async (req, res) => {
@@ -387,9 +395,10 @@ router.patch("/photo/:id/rotation", verifyToken, async (req, res) => {
              FROM interventions i
              WHERE p.id = $2 AND p.entreprise_id = $3
                AND i.id = p.intervention_id AND i.entreprise_id = p.entreprise_id
-               AND ($4 = 'ADMIN' OR ($4 = 'TECHNICIEN' AND i.technicien_id = $5))
+               AND i.report_locked_at IS NULL
+               AND ($4 = 'ADMIN' OR ($4 = 'TECHNICIEN' AND ((i.technicien_id = $5 AND $6::boolean) OR $7::boolean)))
              RETURNING p.id, p.url, p.rotation`,
-            [rotation, photoId, req.user.entreprise_id, req.user.role, req.user.id]
+            [rotation, photoId, req.user.entreprise_id, req.user.role, req.user.id, req.user.role === "TECHNICIEN" ? (await pool.query("SELECT permissions->>'edit_own_reports' AS own, permissions->>'edit_all_reports' AS all_reports FROM utilisateurs WHERE id=$1 AND entreprise_id=$2", [req.user.id, req.user.entreprise_id])).rows[0]?.own === "true" : false, req.user.role === "TECHNICIEN" ? (await pool.query("SELECT permissions->>'edit_all_reports' AS all_reports FROM utilisateurs WHERE id=$1 AND entreprise_id=$2", [req.user.id, req.user.entreprise_id])).rows[0]?.all_reports === "true" : false]
         );
         if (!result.rowCount) return res.status(404).json({ error: "Photo introuvable." });
         return res.json({ photo: result.rows[0] });
@@ -405,11 +414,11 @@ router.patch("/photo/:id/image", verifyToken, async (req, res) => {
     let storedUrl;
     try {
         const current = await pool.query(
-            `SELECT p.id, p.url FROM photos p JOIN interventions i ON i.id = p.intervention_id AND i.entreprise_id = p.entreprise_id
-             WHERE p.id = $1 AND p.entreprise_id = $2 AND ($3 = 'ADMIN' OR ($3 = 'TECHNICIEN' AND i.technicien_id = $4))`,
+            `SELECT p.id, p.url, p.intervention_id FROM photos p
+             WHERE p.id = $1 AND p.entreprise_id = $2`,
             [photoId, req.user.entreprise_id, req.user.role, req.user.id]
         );
-        if (!current.rowCount) return res.status(404).json({ error: "Photo introuvable." });
+        if (!current.rowCount || !(await canModifyIntervention(current.rows[0].intervention_id, req.user))) return res.status(404).json({ error: "Photo introuvable ou rapport verrouillé." });
         storedUrl = await uploadEditedPhotoBase64(req.body.imageData);
         const url = absoluteUploadUrl(req, storedUrl);
         const result = await pool.query(
