@@ -59,6 +59,7 @@ function publicUser(user) {
         nom: user.nom,
         email: user.email,
         signature_url: user.signature_url ?? null,
+        permissions: user.role === "TECHNICIEN" ? (user.permissions || {}) : null,
         role: user.role === "SUPER_DEVELOPPEUR" ? "ADMIN" : user.role,
         is_super_developer: user.role === "SUPER_DEVELOPPEUR",
         doit_changer_mot_de_passe: user.doit_changer_mot_de_passe === true,
@@ -183,7 +184,7 @@ router.post("/login", authRateLimit, async (req, res) => {
     try {
         const result = await pool.query(
             `SELECT id, entreprise_id, nom, email, password, role, doit_changer_mot_de_passe,
-                    conditions_version, cookies_choice, onboarding_completed, signature_url, totp_secret_chiffre, totp_active
+                    conditions_version, cookies_choice, onboarding_completed, signature_url, permissions, totp_secret_chiffre, totp_active
              FROM utilisateurs
              WHERE email = $1 AND actif = TRUE
              LIMIT 1`,
@@ -214,7 +215,7 @@ router.get("/me", verifyToken, async (req, res) => {
     try {
         const result = await pool.query(
             `SELECT u.id, $2::bigint AS entreprise_id, u.nom, u.email, u.role, u.doit_changer_mot_de_passe,
-                    u.conditions_version, u.cookies_choice, u.onboarding_completed, u.signature_url,
+                    u.conditions_version, u.cookies_choice, u.onboarding_completed, u.signature_url, u.permissions,
                     e.nom AS entreprise_nom, e.logo_url AS entreprise_logo_url,
                     e.report_settings AS entreprise_report_settings
              FROM utilisateurs u
