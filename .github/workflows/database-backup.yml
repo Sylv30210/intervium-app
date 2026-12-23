@@ -23,7 +23,6 @@ jobs:
       AWS_REGION: ${{ vars.BACKUP_AWS_REGION }}
       S3_BACKUP_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
       AWS_ROLE_ARN: ${{ secrets.BACKUP_AWS_ROLE_ARN }}
-      BACKUP_OUTPUT_DIR: ${{ runner.temp }}/intervium-backups
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -51,10 +50,14 @@ jobs:
 
       - name: Create encrypted backup
         working-directory: Backend
+        env:
+          BACKUP_OUTPUT_DIR: ${{ runner.temp }}/intervium-backups
         run: npm run backup:create
 
       - name: Verify encrypted backup
         working-directory: Backend
+        env:
+          BACKUP_OUTPUT_DIR: ${{ runner.temp }}/intervium-backups
         run: |
           set -euo pipefail
           BACKUP_FILE="$(find "$BACKUP_OUTPUT_DIR" -maxdepth 1 -type f -name 'intervium-*.dump.enc' -print -quit)"
