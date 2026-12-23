@@ -196,7 +196,7 @@ function showAuth(mode = "login") {
         ${registrationAvailable ? `<div class="tabs"><button data-auth-tab="login" class="${mode === "login" ? "active" : ""}">Connexion</button><button data-auth-tab="register" class="${mode === "register" ? "active" : ""}">Créer un compte</button></div>` : ""}
         <div id="auth-error" class="error hidden" role="alert" aria-live="assertive"></div>
         <form id="login-form" class="${mode === "login" ? "" : "hidden"}">
-          ${field("Email", "email", "email", true, "", "username")}${field("Mot de passe", "password", "password", true, "", "current-password")}${field("Code d’authentification (super-développeur uniquement)", "totp_code", "text", false)}
+          ${field("Email", "email", "email", true, "", "username")}${field("Mot de passe", "password", "password", true, "", "current-password")}${field("Code d’authentification (administrateur / super-développeur)", "totp_code", "text", false)}
           <button class="primary wide" type="submit">Se connecter</button>
         </form>
         ${registrationAvailable ? `<form id="register-form" class="${mode === "register" ? "" : "hidden"}">
@@ -374,10 +374,50 @@ async function handleLogin(event) {
     const button = form.querySelector("button[type='submit']");
     await withBusy(button, async () => {
         try {
-            await api("/auth/login", { method: "POST", body: JSON.stringify(values) });
+            const result = await api("/auth/login", { method: "POST", body: JSON.stringify(values) });
+            if (result?.mfa_setup_required && result.setup_token) {
+                const setup = await api("/auth/totp/setup", { method: "POST", body: JSON.stringify({ setup_token: result.setup_token }) });
+                showAdminTotpSetup({ setupToken: result.setup_token, secret: setup.secret, uri: setup.otpauth_uri });
+                return;
+            }
             await initApp();
         } catch (error) { authError(error.message, form); }
     });
+}
+
+function showAdminTotpSetup({ setupToken, secret, uri }) {
+    app.innerHTML = `
+      <main class="auth"><section class="auth-card">
+        ${logoLockup("auth-logo")}
+        <h1>Protéger le compte administrateur</h1>
+        <p>La double authentification est obligatoire pour les comptes administrateur. Ajoutez cette clé à votre application d’authentification.</p>
+        <div class="field"><label>Clé secrète à saisir dans l’application</label><input value="${escapeHtml(secret)}" readonly autocomplete="off"></div>
+        <p><a href="${escapeHtml(uri)}">Ouvrir dans une application compatible (otpauth)</a></p>
+        <form id="totp-setup-form">
+          <div class="field"><label for="totp-setup-code">Code à 6 chiffres</label><input id="totp-setup-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></div>
+          <div id="auth-error" class="error hidden" role="alert" aria-live="assertive"></div>
+          <button class="primary wide" type="submit">Activer la double authentification</button>
+        </form>
+        <button class="secondary wide" id="cancel-totp-setup" type="button">Retour à la connexion</button>
+      </section></main>`;
+    const form = document.getElementById("totp-setup-form");
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const code = String(new FormData(form).get("code") || "").replace(/\\D/g, "");
+        const button = form.querySelector("button[type='submit']");
+        await withBusy(button, async () => {
+            try {
+                await api("/auth/totp/confirm", { method: "POST", body: JSON.stringify({ setup_token: setupToken, code }) });
+                showAuth("login");
+                const box = document.getElementById("auth-error");
+                if (box) {
+                    box.textContent = "Double authentification activée. Reconnectez-vous avec votre mot de passe et votre code.";
+                    box.classList.remove("hidden");
+                }
+            } catch (error) { authError(error.message, form); }
+        });
+    });
+    document.getElementById("cancel-totp-setup").addEventListener("click", () => showAuth("login"));
 }
 
 async function handleRegister(event) {
@@ -1701,6 +1741,11 @@ function openSettings() {
             <label class="theme-option"><input type="radio" name="visual-theme" value="dark" ${activeTheme === "dark" ? "checked" : ""}><span class="theme-option-card"><span class="theme-option-icon">${icon("moon")}</span><span>Sombre</span></span></label>
         </div>
         <p class="muted" data-settings-section="appearance">Cette préférence visuelle est enregistrée uniquement sur cet appareil.</p>
+        <section class="settings-intro" data-settings-section="account">
+          <strong>Sessions actives</strong>
+          <p class="muted">Consultez les appareils connectés et révoquez ceux que vous ne reconnaissez plus.</p>
+          <button class="secondary wide" id="manage-sessions" type="button">Gérer mes sessions</button>
+        </section>
         <form id="password-settings" class="settings-intro" data-settings-section="account">
           <strong>Sécurité du compte</strong>
           <div class="field"><label>Mot de passe actuel</label><input name="current_password" type="password" autocomplete="current-password" required></div>
@@ -1772,6 +1817,28 @@ function openSettings() {
     document.querySelectorAll("[data-test-email]").forEach((button) => button.addEventListener("click", () => withBusy(button, async () => { try { await api(`/email-connections/${button.dataset.testEmail}/test`,{method:"POST",body:"{}"}); emailMailStatus=await api("/email-connections"); openSettings(); toast("Connexion vérifiée."); } catch(error){ toast(error.message,true); } })));
     document.querySelectorAll("[data-edit-email]").forEach((button) => button.addEventListener("click", () => openSmtpConnection(emailMailStatus.connections.find((item)=>String(item.id)===button.dataset.editEmail))));
     document.querySelectorAll("[data-delete-email]").forEach((button) => button.addEventListener("click", () => withBusy(button, async () => { if(!confirm("Déconnecter ce compte e-mail ?"))return; try { await api(`/email-connections/${button.dataset.deleteEmail}`,{method:"DELETE"}); emailMailStatus=await api("/email-connections"); openSettings(); toast("Compte e-mail déconnecté."); } catch(error){ toast(error.message,true); } })));
+    document.getElementById("manage-sessions")?.addEventListener("click", async (event) => {
+        await withBusy(event.currentTarget, async () => {
+            try {
+                const result = await api("/auth/sessions");
+                const rows = result.sessions || [];
+                const sessionDate = (value) => value ? new Date(value).toLocaleString("fr-FR") : "—";
+                modal("Sessions actives", rows.length ? `<div class="related-list">${rows.map((session) => `<article class="related-card"><span><strong>${session.current ? "Cet appareil" : "Autre appareil"}</strong><small>${escapeHtml(session.user_agent || "Appareil non identifié")}</small><small>Dernière activité : ${sessionDate(session.last_seen_at)}</small><small>Connecté le : ${sessionDate(session.created_at)}</small></span><button class="${session.current ? "danger" : "secondary"}" type="button" data-revoke-session="${escapeHtml(session.id)}">${session.current ? "Déconnecter cet appareil" : "Révoquer"}</button></article>`).join("")}</div>` : '<p class="muted">Aucune session active.</p>');
+                document.querySelectorAll("[data-revoke-session]").forEach((button) => button.addEventListener("click", async () => {
+                    try {
+                        await api(`/auth/sessions/${encodeURIComponent(button.dataset.revokeSession)}`, { method: "DELETE" });
+                        if (button.classList.contains("danger")) {
+                            currentUser = null;
+                            showAuth();
+                            return;
+                        }
+                        button.closest(".related-card")?.remove();
+                        toast("Session révoquée.");
+                    } catch (error) { toast(error.message, true); }
+                }));
+            } catch (error) { toast(error.message, true); }
+        });
+    });
     document.getElementById("password-settings")?.addEventListener("submit", async (event) => {
         event.preventDefault();
         const form = formFromSubmitEvent(event);
