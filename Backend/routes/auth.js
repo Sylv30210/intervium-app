@@ -268,8 +268,11 @@ router.post("/login", authRateLimit, authAccountRateLimit, async (req, res) => {
             );
             return res.json({ mfa_setup_required: true, setup_token: setupToken });
         }
-        if (["SUPER_DEVELOPPEUR", "ADMIN"].includes(user.role)) {
-            if (!user.totp_active || !user.totp_secret_chiffre) return res.status(403).json({ error: "La double authentification doit être configurée." });
+        if (user.role === "SUPER_DEVELOPPEUR"
+            || (user.role === "ADMIN" && user.totp_active && user.totp_secret_chiffre)) {
+            if (!user.totp_active || !user.totp_secret_chiffre) {
+                return res.status(403).json({ error: "La double authentification doit être configurée pour ce compte." });
+            }
             const verification = await verifyTotp({ secret: decryptSecret(user.totp_secret_chiffre), token: totpCode, epochTolerance: 30 });
             if (!verification.valid) return res.status(401).json({ error: "Code d'authentification incorrect." });
         }
@@ -287,6 +290,41 @@ router.post("/login", authRateLimit, authAccountRateLimit, async (req, res) => {
     } catch (error) {
         console.error("Échec de la connexion", error);
         return res.status(500).json({ error: "Impossible de se connecter." });
+    }
+});
+
+router.post("/totp/skip", authRateLimit, async (req, res) => {
+    const token = typeof req.body.setup_token === "string" ? req.body.setup_token : "";
+    if (token.length < 40) return res.status(400).json({ error: "Demande de connexion invalide." });
+    try {
+        const result = await pool.query(
+            `SELECT id, entreprise_id, nom, email, role, doit_changer_mot_de_passe,
+                    conditions_version, cookies_choice, onboarding_completed, signature_url, permissions, session_version
+             FROM utilisateurs
+             WHERE totp_setup_token_hash = $1 AND totp_setup_expires_at > NOW()
+               AND actif = TRUE AND role = 'ADMIN' AND totp_active = FALSE`,
+            [setupTokenHash(token)]
+        );
+        const user = result.rows[0];
+        if (!user) return res.status(401).json({ error: "Demande expirée. Reconnectez-vous pour recommencer." });
+        const sessionId = crypto.randomUUID();
+        await pool.query(
+            `INSERT INTO user_sessions (id, utilisateur_id, entreprise_id, expires_at, user_agent, ip_address)
+             VALUES ($1, $2, $3, NOW() + INTERVAL '24 hours', $4, $5)`,
+            [sessionId, user.id, user.entreprise_id, String(req.get("user-agent") || "").slice(0, 500), req.ip || null]
+        );
+        await pool.query(
+            `UPDATE utilisateurs
+             SET totp_setup_token_hash = NULL, totp_setup_expires_at = NULL,
+                 totp_pending_secret_chiffre = NULL, totp_pending_expires_at = NULL
+             WHERE id = $1`,
+            [user.id]
+        );
+        res.cookie(COOKIE_NAME, signSession({ ...user, session_id: sessionId }), sessionCookieOptions());
+        return res.status(204).send();
+    } catch (error) {
+        console.error("Échec du report de la configuration MFA", error);
+        return res.status(500).json({ error: "Impossible de poursuivre sans activer la double authentification." });
     }
 });
 
