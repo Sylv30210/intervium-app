@@ -840,7 +840,26 @@ function renderPlanning() {
         return `<div class="calendar-day ${date.getMonth() === month ? "" : "outside"} ${key === todayKey ? "today" : ""}"><span class="calendar-number">${date.getDate()}</span>${events.map((event) => `<button class="calendar-event" data-edit-intervention="${event.id}" title="${escapeHtml(event.titre)} — ${escapeHtml(event.client_nom)}${event.adresse_chantier ? ` — ${escapeHtml(event.adresse_chantier)}` : ""}">${escapeHtml(event.heure?.slice(0,5) || "")} ${escapeHtml(event.titre)}</button>`).join("")}</div>`;
     }).join("");
     const monthLabel = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" }).format(planningCursor);
-    return `<section class="panel"><div class="calendar-head"><button class="secondary" id="planning-prev" aria-label="Mois précédent">‹</button><h2>${capitalize(monthLabel)}</h2><button class="secondary" id="planning-next" aria-label="Mois suivant">›</button></div><div class="calendar-grid">${["Lun","Mar","Mer","Jeu","Ven","Sam","Dim"].map((day) => `<div class="calendar-weekday">${day}</div>`).join("")}${cells}</div></section>`;
+    const mobileEvents = [...planningEvents].sort((left, right) => {
+        const dateOrder = String(left.date_intervention || "").localeCompare(String(right.date_intervention || ""));
+        return dateOrder || String(left.heure || "").localeCompare(String(right.heure || ""));
+    });
+    const mobileList = mobileEvents.length
+        ? mobileEvents.map((event) => {
+            const dateKey = String(event.date_intervention || "").slice(0, 10);
+            const dateValue = new Date(`${dateKey}T12:00:00`);
+            const dateLabel = Number.isNaN(dateValue.getTime())
+                ? formatDate(event.date_intervention)
+                : new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" }).format(dateValue);
+            const timeLabel = event.heure?.slice(0, 5) || "Heure à définir";
+            return `<button class="planning-mobile-event" type="button" data-edit-intervention="${event.id}" aria-label="Ouvrir l’intervention ${escapeHtml(event.titre)} pour ${escapeHtml(event.client_nom)} le ${escapeHtml(dateLabel)} à ${escapeHtml(timeLabel)}">
+              <span class="planning-mobile-date"><strong>${escapeHtml(dateLabel)}</strong><span>${escapeHtml(timeLabel)}</span></span>
+              <span class="planning-mobile-main"><strong>${escapeHtml(event.titre)}</strong><span>${escapeHtml(event.client_nom || "Client non renseigné")}</span></span>
+              <span class="badge planning-mobile-status">${escapeHtml(statusLabel(event.statut))}</span>
+            </button>`;
+        }).join("")
+        : `<div class="empty planning-mobile-empty">Aucune intervention prévue ce mois-ci.</div>`;
+    return `<section class="panel"><div class="calendar-head"><button class="secondary" id="planning-prev" aria-label="Mois précédent">‹</button><h2>${capitalize(monthLabel)}</h2><button class="secondary" id="planning-next" aria-label="Mois suivant">›</button></div><div class="calendar-grid">${["Lun","Mar","Mer","Jeu","Ven","Sam","Dim"].map((day) => `<div class="calendar-weekday">${day}</div>`).join("")}${cells}</div><div class="planning-mobile-list" aria-label="Interventions du mois">${mobileList}</div></section>`;
 }
 
 async function loadPlanningMonth() {
