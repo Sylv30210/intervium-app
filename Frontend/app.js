@@ -3069,7 +3069,7 @@ async function openIntervention(id) {
       <div id="edit-report-fields">${customReportFields}</div>
       <div id="report-autosave-status" class="autosave-status saved" role="status" aria-live="polite">${icon("check")} Enregistré</div>
       <button class="primary wide">Enregistrer le rapport</button>
-    </form><hr>${fileUpload({ id: "photo-file", name: "photo", label: "Ajouter des photos", help: "PNG, JPEG, WebP depuis l’appareil photo ou la photothèque", accept: "image/png,image/jpeg,image/webp", maxMb: 5, multiple: true })}<div id="photo-upload-progress" class="upload-progress" role="progressbar" aria-label="Progression de l’envoi des photos" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div class="upload-progress-track"><span class="upload-progress-bar"></span></div><p class="upload-progress-label" role="status" aria-live="polite"></p></div><button class="secondary wide" id="upload-photo" type="button">${icon("upload")} Envoyer les photos</button>
+    </form><hr>${fileUpload({ id: "photo-file", name: "photo", label: "Ajouter des photos", help: "PNG, JPEG, WebP depuis l’appareil photo ou la photothèque", accept: "image/png,image/jpeg,image/webp", maxMb: 5, multiple: true })}<div id="photo-upload-progress" class="upload-progress" hidden><div class="upload-progress-track" role="progressbar" aria-label="Progression de l’envoi des photos" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="upload-progress-bar"></span></div><p class="upload-progress-label" role="status" aria-live="polite"></p></div><button class="secondary wide" id="upload-photo" type="button">${icon("upload")} Envoyer les photos</button>
     ${mediaGallery(item, true)}${pdfButton(item, true)}${emailButton(item)}`);
 
     bindReportNavigation();
@@ -3222,11 +3222,12 @@ function uploadWithProgress(path, formData, onProgress) {
 function updateUploadProgress(loadedBytes, totalBytes, currentFile, totalFiles) {
     const region = document.getElementById("photo-upload-progress");
     const bar = region?.querySelector(".upload-progress-bar");
+    const progressBar = region?.querySelector('[role="progressbar"]');
     const label = region?.querySelector(".upload-progress-label");
-    if (!region || !bar || !label) return;
+    if (!region || !bar || !progressBar || !label) return;
     const percent = totalBytes > 0 ? Math.max(0, Math.min(100, Math.round((loadedBytes / totalBytes) * 100))) : 0;
     bar.style.width = `${percent}%`;
-    region.setAttribute("aria-valuenow", String(percent));
+    progressBar.setAttribute("aria-valuenow", String(percent));
     label.textContent = percent >= 100
         ? `Envoi terminé · ${totalFiles} photo(s) · 100%`
         : `Envoi de la photo ${Math.min(currentFile + 1, totalFiles)}/${totalFiles} · ${percent}%`;
@@ -3252,7 +3253,7 @@ async function uploadPhoto(id) {
     const progressLabel = progress?.querySelector(".upload-progress-label");
     if (progress) {
         progress.hidden = false;
-        progress.setAttribute("aria-valuenow", "0");
+        progress.querySelector('[role="progressbar"]')?.setAttribute("aria-valuenow", "0");
         if (progressBar) progressBar.style.width = "0%";
         if (progressLabel) progressLabel.textContent = `Préparation de ${files.length} photo(s)…`;
     }
@@ -3264,8 +3265,9 @@ async function uploadPhoto(id) {
             for (let index = 0; index < files.length; index += 1) {
                 const formData = new FormData();
                 formData.append("photo", files[index]);
-                const result = await uploadWithProgress(`/uploads/photo/${id}`, formData, (loaded) => {
-                    updateUploadProgress(completedBytes + loaded, totalBytes, index, files.length);
+                const result = await uploadWithProgress(`/uploads/photo/${id}`, formData, (loaded, requestBytes) => {
+                    const fileBytesSent = requestBytes > 0 ? files[index].size * (loaded / requestBytes) : 0;
+                    updateUploadProgress(completedBytes + fileBytesSent, totalBytes, index, files.length);
                 });
                 uploaded.push(result.photo);
                 completedBytes += files[index].size;
@@ -3287,7 +3289,7 @@ async function uploadPhoto(id) {
         } finally {
             if (progress) {
                 progress.hidden = true;
-                progress.removeAttribute("aria-valuenow");
+                progress.querySelector('[role="progressbar"]')?.removeAttribute("aria-valuenow");
             }
         }
     });
