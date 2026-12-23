@@ -34,6 +34,12 @@ export function verifyRequestOrigin(req, res, next) {
     if (fetchSite === "cross-site") {
         return res.status(403).json({ error: "Requête intersite refusée." });
     }
+    if (!origin && !referer && !fetchSite) {
+        return res.status(403).json({ error: "Origine de la requête absente. Requête refusée." });
+    }
+    if (fetchSite && !["same-origin", "same-site", "none"].includes(fetchSite)) {
+        return res.status(403).json({ error: "Contexte de navigation non autorisé." });
+    }
     if (origin && !allowed.has(origin)) {
         return res.status(403).json({ error: "Origine de la requête non autorisée." });
     }
