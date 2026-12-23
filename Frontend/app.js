@@ -1447,7 +1447,7 @@ function openSettings() {
           ? `<div class="pwa-help" data-settings-section="app"><strong>Installer sur iPhone ou iPad</strong><p>Dans Safari, touchez Partager puis « Ajouter à l'écran d'accueil ».</p></div>`
           : `<div class="pwa-help" data-settings-section="app"><strong>Application installable</strong><p>Installez Intervium pour l'ouvrir comme une application.</p><button class="primary install-button" type="button" data-install-app hidden>Installer Intervium</button></div>`;
     const companySettings = currentUser.role === "ADMIN" ? `
-        <form id="company-report-settings" class="company-branding" data-settings-section="company">
+        <form id="company-pdf-settings" class="company-branding" data-settings-section="pdf">
           <div class="panel-head"><div><h2>Identité des rapports PDF</h2><p class="muted">Ces informations remplacent entièrement la marque Intervium dans vos documents.</p></div></div>
           <div class="company-logo-preview">${currentEntreprise?.logo_url ? `<img src="${companyLogoSourceUrl()}" alt="Logo actuel de l’entreprise">` : `<span class="muted">Aucun logo d’entreprise</span>`}</div>
           ${fileUpload({ id: "company-logo-file", name: "logo", label: "Logo de l’entreprise", help: "PNG, JPEG ou WebP", accept: "image/png,image/jpeg,image/webp", maxMb: 5 })}
@@ -1633,7 +1633,7 @@ function openSettings() {
         });
     });
     updateInstallUi();
-    document.getElementById("company-report-settings")?.addEventListener("submit", saveCompanyReportSettings);
+    document.getElementById("company-pdf-settings")?.addEventListener("submit", saveCompanyReportSettings);
     bindFileUpload(document.querySelector("#company-logo-file")?.closest("[data-file-upload]"), { onChange: (file, component) => {
         const input = component.querySelector("input");
         if (!file) return;
@@ -1675,6 +1675,8 @@ function organizeSettingsModal() {
         { id: "preferences", label: "Préférences" },
         { id: "app", label: "Application & aide" },
         { id: "company", label: "Entreprise" },
+        { id: "pdf", label: "PDF" },
+        { id: "sending", label: "Envoi des rapports" },
         { id: "admin", label: "Administration" },
         { id: "danger", label: "Zone dangereuse" },
         { id: "about", label: "À propos" },
