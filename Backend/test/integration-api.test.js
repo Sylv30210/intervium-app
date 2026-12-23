@@ -145,6 +145,27 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         }).expect(200);
         const automaticAction = await runAiTool("create_client", { nom: "Client IA automatique" }, { ...aiContext, toolCallId: "integration-ai-auto-client" });
         assert.equal(automaticAction.action_completed, true);
+        const automaticClientId = automaticAction.result.id;
+        assert.ok(Number.isSafeInteger(automaticClientId));
+        const machineAction = await runAiTool("create_equipment", {
+            client_id: automaticClientId, type: "Pompe", marque: "Test", modele: "AI-Model", numero_serie: "AI-INT-001",
+        }, { ...aiContext, toolCallId: "integration-ai-auto-equipment" });
+        assert.equal(machineAction.action_completed, true);
+        const reportAction = await runAiTool("create_report", {
+            client_id: automaticClientId, equipement_id: machineAction.result.id,
+            titre: "Rapport IA integration", creation_type: "RAPPORT_DIRECT",
+            statut: "TERMINEE", date_intervention: "2026-12-23", compte_rendu: "Rapport créé via les outils métier.",
+            donnees_rapport: {},
+        }, { ...aiContext, toolCallId: "integration-ai-auto-report" });
+        assert.equal(reportAction.action_completed, true);
+        assert.match(reportAction.result.numero_rapport, /^\\d{4}-\\d{4}$/);
+        const pendingReportUpdate = await runAiTool("update_report", {
+            id: reportAction.result.id, compte_rendu: "Modification soumise à confirmation.",
+        }, { ...aiContext, toolCallId: "integration-ai-report-update" });
+        assert.equal(pendingReportUpdate.confirmation_required, true);
+        const confirmedReportUpdate = await confirmAiAction(pendingReportUpdate.action_id, aiContext);
+        assert.equal(confirmedReportUpdate.status, 200);
+        assert.equal(confirmedReportUpdate.action.status, "EXECUTED");
     } finally {
         await new Promise((resolve) => internalServer.close(resolve));
     }
