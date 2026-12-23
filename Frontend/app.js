@@ -2142,6 +2142,7 @@ function newTemplateSection(type, label, key = null) {
         unit: "",
         dateMode: "date",
         maxPhotos: type === "photo" ? 1 : 5,
+        showWhenEmpty: false,
     };
 }
 
@@ -2268,7 +2269,7 @@ function templateSectionSettings(section, index) {
 
 function templateSectionDisplay(section, index) {
     return `<div class="section-setting-group"><h3>Disposition dans le rapport</h3><div class="field"><label for="drawer-width">Largeur du bloc</label><select id="drawer-width" data-drawer-property="width"><option value="full" ${section.width !== "half" ? "selected" : ""}>Pleine largeur</option><option value="half" ${section.width === "half" ? "selected" : ""}>Moitié de la page</option></select></div><p class="section-type-help">La demi-largeur permet de placer deux champs côte à côte lorsque l’écran ou le PDF dispose de suffisamment d’espace.</p></div>
-    <div class="section-setting-group"><h3>Comportement</h3>${templateFieldSupportsRequired(section.type) ? `<label class="setting-check"><input type="checkbox" data-drawer-property="required" ${section.required ? "checked" : ""}> Ce champ doit obligatoirement être rempli</label>` : ""}<label class="setting-check"><input type="checkbox" data-drawer-property="showLabel" ${section.showLabel !== false ? "checked" : ""}> Afficher le titre du champ</label><div class="field"><label for="drawer-help">Consigne affichée à l’utilisateur</label><textarea id="drawer-help" data-drawer-property="helpText" rows="3" placeholder="Expliquez ce qui doit être renseigné">${escapeHtml(section.helpText || "")}</textarea></div></div>`;
+    <div class="section-setting-group"><h3>Comportement</h3>${templateFieldSupportsRequired(section.type) ? `<label class="setting-check"><input type="checkbox" data-drawer-property="required" ${section.required ? "checked" : ""}> Ce champ doit obligatoirement être rempli</label>` : ""}<label class="setting-check"><input type="checkbox" data-drawer-property="showLabel" ${section.showLabel !== false ? "checked" : ""}> Afficher le titre du champ</label><label class="setting-check"><input type="checkbox" data-drawer-property="showWhenEmpty" ${section.showWhenEmpty === true ? "checked" : ""}> Afficher ce bloc même si aucune donnée n’est renseignée dans le PDF</label><p class="field-help">Désactivé : le bloc est masqué lorsqu’il est vide. Activé : le bloc et son titre restent visibles dans le PDF.</p><div class="field"><label for="drawer-help">Consigne affichée à l’utilisateur</label><textarea id="drawer-help" data-drawer-property="helpText" rows="3" placeholder="Expliquez ce qui doit être renseigné">${escapeHtml(section.helpText || "")}</textarea></div></div>`;
 }
 
 function readSectionDrawerValues(section, root) {
