@@ -11,6 +11,12 @@ import { defaultEmailMessage, defaultEmailSubject, emailTemplateVariables, rende
 import { paginatedResponse, paginationFromRequest } from "../utils/pagination.js";
 
 const router = express.Router();
+
+async function getTechnicianPermissions(user) {
+    if (user.role !== "TECHNICIEN") return {};
+    const result = await pool.query("SELECT permissions FROM utilisateurs WHERE id = $1 AND entreprise_id = $2 AND role = 'TECHNICIEN'", [user.id, user.entreprise_id]);
+    return result.rows[0]?.permissions || {};
+}
 router.use(apiRateLimit);
 router.use(verifyToken);
 
@@ -180,10 +186,7 @@ router.get("/", async (req, res) => {
     const values = [req.user.entreprise_id];
     let roleFilter = "";
 
-    if (req.user.role === "TECHNICIEN") {
-        values.push(req.user.id);
-        roleFilter = `AND i.technicien_id = $${values.length}`;
-    } else if (req.user.role === "CLIENT") {
+    if (req.user.role === "CLIENT") {
         values.push(req.user.id);
         roleFilter = `AND c.utilisateur_id = $${values.length}`;
     }
@@ -352,6 +355,7 @@ router.post("/", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res) => {
     const modeleRapportId = req.body.modele_rapport_id == null ? null : positiveId(req.body.modele_rapport_id);
     const donneesRapport = req.body.donnees_rapport == null ? {} : reportData(req.body.donnees_rapport);
 
+    if (req.user.role === "TECHNICIEN" && !(await getTechnicianPermissions(req.user)).create_reports) return res.status(403).json({ error: "Vous n’êtes pas autorisé à créer des rapports." });
     if (!clientId) return res.status(400).json({ error: "client_id invalide." });
     if (req.body.equipement_id != null && !equipementId) return res.status(400).json({ error: "materiel_id invalide." });
     if (req.user.role === "ADMIN" && req.body.technicien_id != null && !technicienId) {
@@ -453,10 +457,7 @@ router.get("/:id/neighbors", async (req, res) => {
     if (!id) return res.status(400).json({ error: "Identifiant intervention invalide." });
     const values = [id, req.user.entreprise_id];
     let roleFilter = "";
-    if (req.user.role === "TECHNICIEN") {
-        values.push(req.user.id);
-        roleFilter = "AND i.technicien_id = $3";
-    } else if (req.user.role === "CLIENT") {
+    if (req.user.role === "CLIENT") {
         values.push(req.user.id);
         roleFilter = "AND c.utilisateur_id = $3";
     }
@@ -475,10 +476,7 @@ router.get("/:id/neighbors", async (req, res) => {
 
         const neighborValues = [req.user.entreprise_id, current.numeric_number];
         let neighborRoleFilter = "";
-        if (req.user.role === "TECHNICIEN") {
-            neighborValues.push(req.user.id);
-            neighborRoleFilter = "AND i.technicien_id = $3";
-        } else if (req.user.role === "CLIENT") {
+        if (req.user.role === "CLIENT") {
             neighborValues.push(req.user.id);
             neighborRoleFilter = "AND c.utilisateur_id = $3";
         }
@@ -554,7 +552,7 @@ router.get("/:id/pdf", async (req, res) => {
 
         const allowed = intervention && (
             req.user.role === "ADMIN" ||
-            (req.user.role === "TECHNICIEN" && Number(intervention.technicien_id) === Number(req.user.id)) ||
+            req.user.role === "TECHNICIEN" ||
             (req.user.role === "CLIENT" && Number(intervention.client_utilisateur_id) === Number(req.user.id))
         );
         if (!allowed) return res.status(404).json({ error: "Intervention introuvable." });
@@ -619,8 +617,8 @@ router.post("/:id/email-preview", requireRole(["ADMIN", "TECHNICIEN"]), async (r
               AND eq.client_id = i.client_id
               AND eq.entreprise_id = i.entreprise_id
              WHERE i.id = $1 AND i.entreprise_id = $2
-               AND ($3 = 'ADMIN' OR i.technicien_id = $4)`,
-            [id, req.user.entreprise_id, req.user.role, req.user.id]
+               AND ($3 = 'ADMIN' OR ($3 = 'TECHNICIEN' AND (i.technicien_id = $4 OR $5::boolean)))`,
+            [id, req.user.entreprise_id, req.user.role, req.user.id, req.user.role === "TECHNICIEN" ? (await getTechnicianPermissions(req.user)).send_all_reports === true : false]
         );
         const intervention = result.rows[0];
         if (!intervention) return res.status(404).json({ error: "Rapport introuvable." });
@@ -644,6 +642,7 @@ router.post("/:id/email-preview", requireRole(["ADMIN", "TECHNICIEN"]), async (r
 
 router.post("/:id/email", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res) => {
     const id = positiveId(req.params.id);
+    if (req.user.role === "TECHNICIEN" && !(await getTechnicianPermissions(req.user)).send_reports) return res.status(403).json({ error: "Vous n’êtes pas autorisé à envoyer des rapports." });
     const recipients = Array.isArray(req.body.recipients)
         ? [...new Set(req.body.recipients.map((email) => typeof email === "string" ? email.trim().toLowerCase() : "").filter(Boolean))]
         : [];
@@ -700,8 +699,9 @@ router.post("/:id/email", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res)
             text: renderedMessage || `Bonjour,\n\nVeuillez trouver ci-joint le rapport « ${intervention.titre} ».\n\nCordialement,\n${settings.display_name || intervention.entreprise_nom}`,
             attachments: [{ content: pdf, filename: interventionPdfFilename(intervention), contentType: "application/pdf" }],
         });
-        await logActivity({ user: req.user, action: "SEND", resourceType: "intervention", resourceId: id, summary: `Rapport envoyé à ${recipients.length} destinataire(s)${adminBcc.length ? `, copie admin automatique (${adminBcc.length})` : ""}.` });
-        return res.json({ sent: true, recipients, admin_copies: adminBcc.length });
+        await pool.query(`UPDATE interventions SET report_sent_at = COALESCE(report_sent_at, NOW()), report_locked_at = COALESCE(report_locked_at, NOW()), report_locked_by = COALESCE(report_locked_by, $1), updated_at = NOW() WHERE id = $2 AND entreprise_id = $3`, [req.user.id, id, req.user.entreprise_id]);
+        await logActivity({ user: req.user, action: "SEND", resourceType: "intervention", resourceId: id, summary: `Rapport envoyé à ${recipients.length} destinataire(s)${adminBcc.length ? `, copie admin automatique (${adminBcc.length})` : ""}. Rapport verrouillé.` });
+        return res.json({ sent: true, locked: true, recipients, admin_copies: adminBcc.length });
     } catch (error) {
         console.error("Échec de l’envoi du rapport", { code: String(error?.message || "EMAIL_ERROR").slice(0, 80) });
         const status = error.message === "EMAIL_RATE_LIMIT" ? 429 : error.message === "EMAIL_CONNECTION_NOT_FOUND" ? 409 : error.message === "EMAIL_SENDING_DISABLED" ? 403 : 502;
@@ -716,6 +716,20 @@ router.post("/:id/email", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res)
     }
 });
 
+router.post("/:id/unlock", requireRole(["ADMIN"]), async (req, res) => {
+    const id = positiveId(req.params.id);
+    if (!id) return res.status(400).json({ error: "Identifiant intervention invalide." });
+    try {
+        const result = await pool.query(`UPDATE interventions SET report_locked_at = NULL, report_locked_by = NULL, updated_at = NOW() WHERE id = $1 AND entreprise_id = $2 AND report_locked_at IS NOT NULL RETURNING id`, [id, req.user.entreprise_id]);
+        if (!result.rowCount) return res.status(404).json({ error: "Rapport verrouillé introuvable." });
+        await logActivity({ user: req.user, action: "UNLOCK", resourceType: "intervention", resourceId: id, summary: "Rapport déverrouillé par un administrateur." });
+        return res.json({ unlocked: true, id });
+    } catch (error) {
+        console.error("Échec du déverrouillage du rapport", error);
+        return res.status(500).json({ error: "Impossible de déverrouiller le rapport." });
+    }
+});
+
 router.put("/:id", async (req, res) => {
     const id = positiveId(req.params.id);
     if (!id) return res.status(400).json({ error: "Identifiant intervention invalide." });
@@ -727,6 +741,7 @@ router.put("/:id", async (req, res) => {
         "statut", "date_intervention", "heure", "modele_rapport_id", "donnees_rapport",
     ];
     const technicianFields = ["statut", "adresse_chantier", "travaux_demandes", "compte_rendu", "donnees_rapport"];
+    const permissions = req.user.role === "TECHNICIEN" ? await getTechnicianPermissions(req.user) : {};
     const allowed = req.user.role === "ADMIN" ? adminFields : technicianFields;
     const expectedVersion = req.body.expected_version === undefined ? null : Number(req.body.expected_version);
     if (expectedVersion !== null && (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1)) {
@@ -781,6 +796,13 @@ router.put("/:id", async (req, res) => {
     }
 
     try {
+        const currentAccess = await pool.query("SELECT technicien_id, report_locked_at FROM interventions WHERE id = $1 AND entreprise_id = $2", [id, req.user.entreprise_id]);
+        if (!currentAccess.rowCount) return res.status(404).json({ error: "Intervention introuvable." });
+        if (currentAccess.rows[0].report_locked_at) return res.status(423).json({ error: "Ce rapport a été envoyé par e-mail et est verrouillé. Un administrateur doit le déverrouiller avant toute modification." });
+        if (req.user.role === "TECHNICIEN") {
+            const own = Number(currentAccess.rows[0].technicien_id) === Number(req.user.id);
+            if (!(own ? permissions.edit_own_reports === true : permissions.edit_all_reports === true)) return res.status(403).json({ error: "Vous n’êtes pas autorisé à modifier ce rapport." });
+        }
         let selectedTemplate = null;
         if (req.user.role === "ADMIN") {
             const current = await pool.query(
@@ -878,9 +900,18 @@ router.put("/:id", async (req, res) => {
     }
 });
 
-router.delete("/:id", requireRole(["ADMIN"]), async (req, res) => {
+router.delete("/:id", async (req, res) => {
     const id = positiveId(req.params.id);
     if (!id) return res.status(400).json({ error: "Identifiant intervention invalide." });
+    if (req.user.role === "CLIENT") return res.status(403).json({ error: "Droits insuffisants." });
+    if (req.user.role === "TECHNICIEN") {
+        const permissions = await getTechnicianPermissions(req.user);
+        if (permissions.delete_reports !== true) return res.status(403).json({ error: "Vous n’êtes pas autorisé à supprimer des rapports." });
+        if (permissions.delete_all_reports !== true) {
+            const owner = await pool.query("SELECT 1 FROM interventions WHERE id = $1 AND entreprise_id = $2 AND technicien_id = $3", [id, req.user.entreprise_id, req.user.id]);
+            if (!owner.rowCount) return res.status(404).json({ error: "Intervention introuvable." });
+        }
+    }
 
     let client;
     try {
