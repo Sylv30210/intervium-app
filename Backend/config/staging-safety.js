@@ -29,6 +29,7 @@ function parsePostgresUrl(value, label) {
     }
     return {
         host: parsed.hostname.toLowerCase().replace(/\.$/, ""),
+        port: parsed.port || "5432",
         database: decodeURIComponent(parsed.pathname.slice(1)),
     };
 }
@@ -54,7 +55,7 @@ export function assertStagingDatabaseConfig(env = process.env) {
         if (!allowedHosts.includes(target.host) || target.host === "intervium-app.onrender.com" || target.host.endsWith(".neon.tech") || target.host.endsWith(".supabase.co")) fail(`STAGING_${label}_DATABASE_HOST_FORBIDDEN`);
         if (target.database !== expectedDatabase) fail(`STAGING_${label}_DATABASE_NAME_FORBIDDEN`);
     }
-    if (app.database !== migration.database) fail("STAGING_DATABASE_TARGET_MISMATCH");
+    if (app.host !== migration.host || app.port !== migration.port || app.database !== migration.database) fail("STAGING_DATABASE_TARGET_MISMATCH");
     return true;
 }
 
