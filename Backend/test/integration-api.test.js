@@ -160,7 +160,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(reportAction.action_completed, true);
         assert.match(reportAction.result.numero_rapport, /^\d{4}-\d{4}$/);
 
-        const equipmentHistory = await runAiTool("get_equipment_history", { id: machineAction.result.result.id }, aiContext);
+        const equipmentHistory = await runAiTool("get_equipment_history", { id: Number(machineAction.result.id) }, aiContext);
         assert.ok(Array.isArray(equipmentHistory.interventions));
         const notificationList = await runAiTool("get_notifications", {}, aiContext);
         assert.ok(Array.isArray(notificationList.items));
@@ -186,9 +186,9 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(confirmedReportUpdate.status, 200);
         assert.equal(confirmedReportUpdate.action.status, "EXECUTED");
 
-        await pool.query("UPDATE interventions SET report_locked_at=NOW() WHERE id=$1", [reportAction.result.result.id]);
+        await pool.query("UPDATE interventions SET report_locked_at=NOW() WHERE id=$1", [Number(reportAction.result.id)]);
         const lockedReportUpdate = await runAiTool("update_report", {
-            id: reportAction.result.result.id, compte_rendu: "Cette modification ne doit pas passer.",
+            id: Number(reportAction.result.id), compte_rendu: "Cette modification ne doit pas passer.",
         }, { ...aiContext, toolCallId: "integration-ai-locked-report-update" });
         assert.equal(lockedReportUpdate.confirmation_required, true);
         const lockedUpdateResult = await confirmAiAction(lockedReportUpdate.action_id, aiContext);
