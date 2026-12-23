@@ -891,7 +891,8 @@ router.delete("/users/:id", verifyToken, requireRole(["ADMIN"]), async (req, res
 });
 
 router.post("/logout", async (req, res) => {
-    const token = req.cookies?.[COOKIE_NAME];
+    const cookieHeader = req.headers?.cookie || "";
+    const token = cookieHeader.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${COOKIE_NAME}=`))?.slice(COOKIE_NAME.length + 1);
     if (token && process.env.JWT_SECRET) {
         try {
             const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
