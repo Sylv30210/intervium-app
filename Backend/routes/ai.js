@@ -94,7 +94,7 @@ router.get("/actions", async (req, res) => {
 });
 
 function actionContext(req) {
-    return { user: req.user, baseUrl: `${req.protocol}://${req.get("host")}`, origin: req.get("origin") || undefined };
+    return { user: req.user, baseUrl: `http://127.0.0.1:${Number.parseInt(process.env.PORT || "5000", 10)}` };
 }
 router.post("/actions/:id/confirm", async (req, res) => {
     const id = String(req.params.id || "");
