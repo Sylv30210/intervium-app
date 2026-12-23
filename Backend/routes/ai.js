@@ -11,17 +11,22 @@ const MAX_HISTORY_MESSAGES = 100;
 
 router.use(verifyToken);
 
+function configuredLimit(value, fallback) {
+    const parsed = Number.parseInt(value || "", 10);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 const aiDailyUserLimit = createPersistentRateLimiter({
     name: "ai-daily-user",
     windowMs: 24 * 60 * 60 * 1000,
-    max: Math.max(1, Number.parseInt(process.env.AI_DAILY_USER_LIMIT || "100", 10)),
+    max: configuredLimit(process.env.AI_DAILY_USER_LIMIT, 100),
     message: "Quota quotidien Intervium AI atteint pour cet utilisateur. Réessayez plus tard.",
     keyGenerator: (req) => `user:${req.user.entreprise_id}:${req.user.id}`,
 });
 const aiDailyCompanyLimit = createPersistentRateLimiter({
     name: "ai-daily-company",
     windowMs: 24 * 60 * 60 * 1000,
-    max: Math.max(1, Number.parseInt(process.env.AI_DAILY_COMPANY_LIMIT || "1000", 10)),
+    max: configuredLimit(process.env.AI_DAILY_COMPANY_LIMIT, 1000),
     message: "Quota quotidien Intervium AI atteint pour cette entreprise. Réessayez plus tard.",
     keyGenerator: (req) => `company:${req.user.entreprise_id}`,
 });
