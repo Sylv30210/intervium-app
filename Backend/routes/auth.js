@@ -33,7 +33,8 @@ const authAccountRateLimit = createPersistentRateLimiter({
         const email = typeof req.body?.email === "string"
             ? req.body.email.trim().toLowerCase().slice(0, 254)
             : "";
-        return email || `ip:${req.ip || req.socket.remoteAddress || "unknown"}`;
+        const ip = req.ip || req.socket.remoteAddress || "unknown";
+        return email ? `email-ip:${email}:${ip}` : `ip:${ip}`;
     },
 });
 const publicRegistrationEnabled = process.env.PUBLIC_REGISTRATION_ENABLED === "true";
