@@ -22,18 +22,32 @@ function application() {
 
 function sessionCookie() {
     const token = jwt.sign(
-        { id: 8, entreprise_id: 4, nom: "Admin", role: "ADMIN" },
+        { id: 8, entreprise_id: 4, nom: "Admin", role: "ADMIN", session_id: "00000000-0000-4000-8000-000000000008" },
         process.env.JWT_SECRET,
         { algorithm: "HS256" }
     );
     return `intervium_sid=${token}`;
 }
 
+
+test("les anciennes sessions sans identifiant serveur sont refusées", async () => {
+    const token = jwt.sign(
+        { id: 8, entreprise_id: 4, nom: "Admin", role: "ADMIN" },
+        process.env.JWT_SECRET,
+        { algorithm: "HS256" }
+    );
+    const response = await request(application())
+        .get("/api/auth/me")
+        .set("Cookie", `intervium_sid=${token}`);
+    assert.equal(response.status, 401);
+});
+
 test("la modification de compte accepte une adresse de 254 caractères", async (t) => {
     const originalQuery = pool.query;
     const originalRandom = Math.random;
     let updatedEmail;
     pool.query = async (sql, values) => {
+        if (sql.includes("FROM user_sessions")) return { rowCount: 1, rows: [{ id: "00000000-0000-4000-8000-000000000008" }] };
         if (sql.includes("INSERT INTO rate_limits")) {
             return { rows: [{ request_count: 1, reset_at: new Date(Date.now() + 60_000) }] };
         }
