@@ -184,6 +184,42 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(reportAction.action_completed, true);
         assert.match(reportAction.result.numero_rapport, /^\d{4}-\d{4}$/);
 
+        const updatedEquipment = await runAiTool("update_equipment", {
+            id: Number(machineAction.result.id), client_id: automaticClientId, type: "Pompe modifiée",
+            marque: "Test", modele: "AI-Model", numero_serie: "AI-INT-001",
+        }, { ...aiContext, toolCallId: "integration-ai-update-equipment" });
+        assert.equal(updatedEquipment.action_completed, true);
+        const disposableEquipment = await runAiTool("create_equipment", {
+            client_id: automaticClientId, type: "Machine à supprimer", numero_serie: "AI-INT-DELETE-001",
+        }, { ...aiContext, toolCallId: "integration-ai-create-equipment-delete" });
+        assert.equal(disposableEquipment.action_completed, true);
+        const equipmentDelete = await runAiTool("delete_equipment", { id: Number(disposableEquipment.result.id) }, {
+            ...aiContext, toolCallId: "integration-ai-delete-equipment",
+        });
+        assert.equal(equipmentDelete.confirmation_required, true);
+        assert.equal((await confirmAiAction(equipmentDelete.action_id, aiContext)).status, 200);
+
+        const disposableReport = await runAiTool("create_report", {
+            client_id: automaticClientId, titre: "Rapport IA à supprimer", creation_type: "PLANIFIEE",
+            statut: "PLANIFIEE", date_intervention: "2026-12-24", donnees_rapport: {},
+        }, { ...aiContext, toolCallId: "integration-ai-create-report-delete" });
+        assert.equal(disposableReport.action_completed, true);
+        const reportDelete = await runAiTool("delete_report", { id: Number(disposableReport.result.id) }, {
+            ...aiContext, toolCallId: "integration-ai-delete-report",
+        });
+        assert.equal(reportDelete.confirmation_required, true);
+        assert.equal((await confirmAiAction(reportDelete.action_id, aiContext)).status, 200);
+
+        const disposableClient = await runAiTool("create_client", { nom: "Client IA à supprimer" }, {
+            ...aiContext, toolCallId: "integration-ai-create-client-delete",
+        });
+        assert.equal(disposableClient.action_completed, true);
+        const clientDelete = await runAiTool("delete_client", { id: Number(disposableClient.result.id) }, {
+            ...aiContext, toolCallId: "integration-ai-delete-client",
+        });
+        assert.equal(clientDelete.confirmation_required, true);
+        assert.equal((await confirmAiAction(clientDelete.action_id, aiContext)).status, 200);
+
         const updatedClient = await runAiTool("update_client", {
             id: automaticClientId, nom: "Client IA automatique modifié", email: "client@example.test", report_emails: [],
         }, { ...aiContext, toolCallId: "integration-ai-update-client" });
@@ -249,6 +285,28 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(commercialDelete.confirmation_required, true);
         assert.equal((await confirmAiAction(commercialDelete.action_id, aiContext)).status, 200);
 
+        const interventionDetails = await runAiTool("get_intervention", { id: Number(reportAction.result.id) }, aiContext);
+        assert.equal(Number(interventionDetails.intervention.id), Number(reportAction.result.id));
+        const interventionSearch = await runAiTool("search_interventions", { query: "Rapport IA integration" }, aiContext);
+        assert.ok(interventionSearch.interventions.some((entry) => Number(entry.id) === Number(reportAction.result.id)));
+        const clientDetails = await runAiTool("get_client", { id: automaticClientId }, aiContext);
+        assert.equal(Number(clientDetails.client.id), automaticClientId);
+        const clientSearch = await runAiTool("search_clients", { query: "Client IA automatique modifié" }, aiContext);
+        assert.ok(clientSearch.clients.some((entry) => Number(entry.id) === automaticClientId));
+        const equipmentDetails = await runAiTool("get_equipement", { id: Number(machineAction.result.id) }, aiContext);
+        assert.equal(Number(equipmentDetails.equipement.id), Number(machineAction.result.id));
+        const equipmentSearch = await runAiTool("search_equipements", { query: "AI-Model" }, aiContext);
+        assert.ok(equipmentSearch.equipements.some((entry) => Number(entry.id) === Number(machineAction.result.id)));
+        const dormantClients = await runAiTool("clients_without_recent_interventions", { months: 6 }, aiContext);
+        assert.ok(Array.isArray(dormantClients.clients));
+        const upcomingInterventions = await runAiTool("get_upcoming_interventions", {}, aiContext);
+        assert.ok(Array.isArray(upcomingInterventions.interventions));
+        const interventionStatistics = await runAiTool("get_intervention_statistics", {}, aiContext);
+        assert.ok(interventionStatistics.statistiques);
+        const technicianSearch = await runAiTool("search_technicians", { query: "Technicien" }, aiContext);
+        assert.ok(Array.isArray(technicianSearch.techniciens));
+        const globalSearchResult = await runAiTool("global_search", { query: "Client IA automatique modifié" }, aiContext);
+        assert.ok(globalSearchResult && typeof globalSearchResult === "object");
         const equipmentHistory = await runAiTool("get_equipment_history", { id: Number(machineAction.result.id) }, aiContext);
         assert.ok(Array.isArray(equipmentHistory.interventions));
         const notificationList = await runAiTool("get_notifications", {}, aiContext);
