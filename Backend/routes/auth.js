@@ -269,7 +269,7 @@ router.post("/login", authRateLimit, authAccountRateLimit, async (req, res) => {
             return res.json({ mfa_setup_required: true, setup_token: setupToken });
         }
         if (user.role === "SUPER_DEVELOPPEUR"
-            || (user.role === "ADMIN" && user.totp_active && user.totp_secret_chiffre)) {
+            || (user.role === "ADMIN" && (user.totp_active || user.totp_secret_chiffre))) {
             if (!user.totp_active || !user.totp_secret_chiffre) {
                 return res.status(403).json({ error: "La double authentification doit être configurée pour ce compte." });
             }
