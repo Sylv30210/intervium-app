@@ -43,7 +43,7 @@ async function listAssets(type) {
             max_results: 500,
             ...(nextCursor ? { next_cursor: nextCursor } : {}),
         });
-        resources.push(...(page.resources || []));
+        resources.push(...(page.resources || []).map((asset) => ({ ...asset, type })));
         nextCursor = page.next_cursor;
     } while (nextCursor);
     return resources;
