@@ -311,7 +311,7 @@ button[aria-busy="true"]:focus-visible{outline:3px solid rgba(37,99,235,.42);out
 /* INTERVIUM DESIGN TOKENS — v1 */
 :root {
   color-scheme: light;
-  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-size-xs: 12px;
   --font-size-sm: 14px;
   --font-size-md: 16px;
@@ -547,25 +547,25 @@ button.danger{background:var(--color-danger-surface);color:var(--color-danger-te
 button.danger:hover:not(:disabled){filter:none;box-shadow:var(--shadow-md);transform:translateY(-1px)}
 button:disabled{cursor:not-allowed;opacity:.56;transform:none!important;filter:none!important;box-shadow:none}
 button.is-loading:disabled{cursor:wait;opacity:.82}
-:where(.panel,.stat,.template-card,.document-card){
+.panel,.stat,.template-card,.document-card{
   background:var(--color-surface);
   border:1px solid var(--color-border);
   border-radius:var(--radius-lg);
   box-shadow:var(--shadow-sm);
 }
-:where(.modal){
+.modal{
   background:var(--color-surface-raised);
   color:var(--color-text);
   border:1px solid var(--color-border);
   border-radius:var(--radius-xl);
   box-shadow:var(--shadow-lg);
 }
-:where(.modal-head){
+.modal-head{
   background:var(--color-surface-raised);
   color:var(--color-text);
   border-bottom:1px solid var(--color-border);
 }
-:where(.field input,.field select,.field textarea){
+.field input,.field select,.field textarea{
   min-height:44px;
   padding:10px 12px;
   border:1px solid var(--color-border-strong);
@@ -575,12 +575,12 @@ button.is-loading:disabled{cursor:wait;opacity:.82}
   line-height:var(--line-height-normal);
   transition:border-color .16s ease,box-shadow .16s ease,background-color .16s ease;
 }
-:where(.field input,.field select,.field textarea):focus{
+.field input:focus,.field select:focus,.field textarea:focus{
   outline:none;
   border-color:var(--color-primary);
   box-shadow:0 0 0 3px color-mix(in srgb,var(--color-primary) 20%,transparent);
 }
-:where(.field input,.field textarea)::placeholder{color:var(--color-muted);opacity:.88}
+.field input::placeholder,.field textarea::placeholder{color:var(--color-muted);opacity:.88}
 .badge{
   display:inline-flex;
   align-items:center;
@@ -601,13 +601,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   outline:3px solid color-mix(in srgb,var(--color-primary) 58%,transparent);
   outline-offset:2px;
 }
-html[data-theme="dark"] :where(.panel,.stat,.template-card,.document-card),html.theme-dark :where(.panel,.stat,.template-card,.document-card){background:var(--color-surface);border-color:var(--color-border)}
-html[data-theme="glass"] :where(.panel,.stat,.template-card,.document-card),html.theme-glass :where(.panel,.stat,.template-card,.document-card){background:var(--color-surface);border-color:var(--color-border);box-shadow:var(--shadow-md);backdrop-filter:blur(18px) saturate(145%);-webkit-backdrop-filter:blur(18px) saturate(145%)}
+html[data-theme="dark"] .panel,html[data-theme="dark"] .stat,html[data-theme="dark"] .template-card,html[data-theme="dark"] .document-card,html.theme-dark .panel,html.theme-dark .stat,html.theme-dark .template-card,html.theme-dark .document-card{background:var(--color-surface);border-color:var(--color-border)}
+html[data-theme="glass"] .panel,html[data-theme="glass"] .stat,html[data-theme="glass"] .template-card,html[data-theme="glass"] .document-card,html.theme-glass .panel,html.theme-glass .stat,html.theme-glass .template-card,html.theme-glass .document-card{background:var(--color-surface);border-color:var(--color-border);box-shadow:var(--shadow-md);backdrop-filter:blur(18px) saturate(145%);-webkit-backdrop-filter:blur(18px) saturate(145%)}
 html[data-theme="glass"] .modal,html.theme-glass .modal{background:var(--color-surface-raised);border-color:var(--color-border);backdrop-filter:blur(22px) saturate(150%);-webkit-backdrop-filter:blur(22px) saturate(150%)}
 html[data-theme="glass"] .modal-head,html.theme-glass .modal-head{background:var(--color-surface-raised);border-color:var(--color-border)}
 html[data-theme="dark"] .field label,html.theme-dark .field label{color:var(--color-muted)}
-html[data-theme="glass"] :where(.field input,.field select,.field textarea),html.theme-glass :where(.field input,.field select,.field textarea){background:var(--color-input-surface);border-color:var(--color-border-strong);color:var(--color-text)}
+html[data-theme="glass"] .field input,html[data-theme="glass"] .field select,html[data-theme="glass"] .field textarea,html.theme-glass .field input,html.theme-glass .field select,html.theme-glass .field textarea{background:var(--color-input-surface);border-color:var(--color-border-strong);color:var(--color-text)}
 @media(prefers-reduced-motion:reduce){
-  button.primary,button.secondary,button.danger,:where(.field input,.field select,.field textarea){transition:none}
+  button.primary,button.secondary,button.danger,.field input,.field select,.field textarea{transition:none}
   button.primary:hover:not(:disabled),button.secondary:hover:not(:disabled),button.danger:hover:not(:disabled){transform:none}
 }
