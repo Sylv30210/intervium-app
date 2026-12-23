@@ -44,6 +44,7 @@ test("la modification de compte accepte une adresse de 254 caractères", async (
             updatedEmail = values[0];
             return { rowCount: 1, rows: [{ id: 9, nom: "Technicien" }] };
         }
+        if (sql.includes("UPDATE user_sessions")) return { rowCount: 0, rows: [] };
         if (sql.includes("INSERT INTO activites")) return { rowCount: 1, rows: [] };
         throw new Error(`Requête inattendue dans le test: ${sql}`);
     };
@@ -72,6 +73,7 @@ test("la modification de compte rejette une adresse de 255 caractères avant sa 
         if (sql.includes("FROM utilisateurs") && sql.includes("conditions_version")) {
             return { rows: [{ id: 8, entreprise_id: 4, role: "ADMIN", nom: "Admin", conditions_version: "2026-07-17", totp_active: true }] };
         }
+        if (sql.includes("UPDATE user_sessions")) return { rowCount: 0, rows: [] };
         if (sql.startsWith("UPDATE utilisateurs SET email=")) updateCalled = true;
         throw new Error(`Requête inattendue dans le test: ${sql}`);
     };
