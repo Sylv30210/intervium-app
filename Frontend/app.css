@@ -480,3 +480,134 @@ html[data-theme="glass"] .team-actions-panel,html.theme-glass .team-actions-pane
   .team-actions-panel{max-width:none}
 }
 @media(prefers-reduced-motion:reduce){.team-actions-menu>summary::after{transition:none}}
+
+
+/* Unified component contract — themes */
+:root{
+  --color-primary-solid:#2563eb;
+  --color-primary-on-solid:#fff;
+  --color-primary-solid-hover:#1d4ed8;
+  --color-secondary-surface:#e7eef8;
+  --color-secondary-text:#29415f;
+  --color-danger-text:#b91c1c;
+  --color-danger-surface:#fee2e2;
+  --color-input-surface:#fff;
+  --color-overlay:rgba(15,23,42,.58);
+  --color-status-info-bg:#dbeafe;
+  --color-status-info-text:#1d4ed8;
+  --color-status-neutral-bg:#e2e8f0;
+  --color-status-neutral-text:#475569;
+}
+html[data-theme="dark"],html.theme-dark{
+  --color-primary-solid:#2563eb;
+  --color-primary-on-solid:#fff;
+  --color-primary-solid-hover:#1d4ed8;
+  --color-secondary-surface:#1e2b3e;
+  --color-secondary-text:#dbeafe;
+  --color-danger-text:#fecaca;
+  --color-danger-surface:#451a1a;
+  --color-input-surface:#0c1626;
+  --color-overlay:rgba(2,6,23,.78);
+  --color-status-info-bg:#172e52;
+  --color-status-info-text:#bfdbfe;
+  --color-status-neutral-bg:#253247;
+  --color-status-neutral-text:#cbd5e1;
+}
+html[data-theme="glass"],html.theme-glass{
+  --color-primary-solid:#2563eb;
+  --color-primary-on-solid:#fff;
+  --color-primary-solid-hover:#1d4ed8;
+  --color-secondary-surface:rgba(255,255,255,.64);
+  --color-secondary-text:#1e3a5f;
+  --color-danger-text:#991b1b;
+  --color-danger-surface:rgba(254,226,226,.82);
+  --color-input-surface:rgba(255,255,255,.72);
+  --color-overlay:rgba(15,35,65,.48);
+  --color-status-info-bg:rgba(219,234,254,.88);
+  --color-status-info-text:#1d4ed8;
+  --color-status-neutral-bg:rgba(226,232,240,.9);
+  --color-status-neutral-text:#475569;
+}
+button.primary,button.secondary,button.danger{
+  min-height:44px;
+  padding:10px 14px;
+  border:1px solid transparent;
+  border-radius:var(--radius-md);
+  font-size:var(--font-size-sm);
+  font-weight:750;
+  line-height:1.25;
+  box-shadow:var(--shadow-sm);
+  transition:transform .16s cubic-bezier(.2,.8,.2,1),background-color .16s ease,border-color .16s ease,box-shadow .16s ease,color .16s ease;
+}
+button.primary{background:var(--color-primary-solid);color:var(--color-primary-on-solid)}
+button.primary:hover:not(:disabled){background:var(--color-primary-solid-hover);filter:none;box-shadow:var(--shadow-md);transform:translateY(-1px)}
+button.secondary{background:var(--color-secondary-surface);color:var(--color-secondary-text);border-color:var(--color-border)}
+button.secondary:hover:not(:disabled){background:var(--color-surface-raised);border-color:var(--color-border-strong);filter:none;transform:translateY(-1px)}
+button.danger{background:var(--color-danger-surface);color:var(--color-danger-text);border-color:color-mix(in srgb,var(--color-danger-text) 18%,transparent)}
+button.danger:hover:not(:disabled){filter:none;box-shadow:var(--shadow-md);transform:translateY(-1px)}
+button:disabled{cursor:not-allowed;opacity:.56;transform:none!important;filter:none!important;box-shadow:none}
+button.is-loading:disabled{cursor:wait;opacity:.82}
+:where(.panel,.stat,.template-card,.document-card){
+  background:var(--color-surface);
+  border:1px solid var(--color-border);
+  border-radius:var(--radius-lg);
+  box-shadow:var(--shadow-sm);
+}
+:where(.modal){
+  background:var(--color-surface-raised);
+  color:var(--color-text);
+  border:1px solid var(--color-border);
+  border-radius:var(--radius-xl);
+  box-shadow:var(--shadow-lg);
+}
+:where(.modal-head){
+  background:var(--color-surface-raised);
+  color:var(--color-text);
+  border-bottom:1px solid var(--color-border);
+}
+:where(.field input,.field select,.field textarea){
+  min-height:44px;
+  padding:10px 12px;
+  border:1px solid var(--color-border-strong);
+  border-radius:var(--radius-md);
+  background:var(--color-input-surface);
+  color:var(--color-text);
+  line-height:var(--line-height-normal);
+  transition:border-color .16s ease,box-shadow .16s ease,background-color .16s ease;
+}
+:where(.field input,.field select,.field textarea):focus{
+  outline:none;
+  border-color:var(--color-primary);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--color-primary) 20%,transparent);
+}
+:where(.field input,.field textarea)::placeholder{color:var(--color-muted);opacity:.88}
+.badge{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-height:24px;
+  padding:4px 9px;
+  border:1px solid transparent;
+  border-radius:999px;
+  background:var(--color-status-info-bg);
+  color:var(--color-status-info-text);
+  font-size:var(--font-size-xs);
+  font-weight:750;
+  line-height:1.2;
+}
+.badge.off{background:var(--color-status-neutral-bg);color:var(--color-status-neutral-text)}
+.modal-backdrop{background:var(--color-overlay)}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{
+  outline:3px solid color-mix(in srgb,var(--color-primary) 58%,transparent);
+  outline-offset:2px;
+}
+html[data-theme="dark"] :where(.panel,.stat,.template-card,.document-card),html.theme-dark :where(.panel,.stat,.template-card,.document-card){background:var(--color-surface);border-color:var(--color-border)}
+html[data-theme="glass"] :where(.panel,.stat,.template-card,.document-card),html.theme-glass :where(.panel,.stat,.template-card,.document-card){background:var(--color-surface);border-color:var(--color-border);box-shadow:var(--shadow-md);backdrop-filter:blur(18px) saturate(145%);-webkit-backdrop-filter:blur(18px) saturate(145%)}
+html[data-theme="glass"] .modal,html.theme-glass .modal{background:var(--color-surface-raised);border-color:var(--color-border);backdrop-filter:blur(22px) saturate(150%);-webkit-backdrop-filter:blur(22px) saturate(150%)}
+html[data-theme="glass"] .modal-head,html.theme-glass .modal-head{background:var(--color-surface-raised);border-color:var(--color-border)}
+html[data-theme="dark"] .field label,html.theme-dark .field label{color:var(--color-muted)}
+html[data-theme="glass"] :where(.field input,.field select,.field textarea),html.theme-glass :where(.field input,.field select,.field textarea){background:var(--color-input-surface);border-color:var(--color-border-strong);color:var(--color-text)}
+@media(prefers-reduced-motion:reduce){
+  button.primary,button.secondary,button.danger,:where(.field input,.field select,.field textarea){transition:none}
+  button.primary:hover:not(:disabled),button.secondary:hover:not(:disabled),button.danger:hover:not(:disabled){transform:none}
+}
