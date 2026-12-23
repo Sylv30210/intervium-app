@@ -113,8 +113,24 @@ async function authorizeLocalMedia(req, res, next) {
             query = `SELECT 1 FROM interventions i ${mediaJoin}
                      JOIN clients c ON c.id = i.client_id AND c.entreprise_id = i.entreprise_id
                      WHERE i.entreprise_id = $1 AND ${mediaColumn} LIKE $2
-                       AND ($3 IN ('ADMIN', 'SUPER_DEVELOPPEUR', 'TECHNICIEN')
-                            OR ($3 = 'CLIENT' AND c.utilisateur_id = $4))`;
+                       AND (
+                            $3 IN ('ADMIN', 'SUPER_DEVELOPPEUR')
+                            OR (
+                                $3 = 'TECHNICIEN'
+                                AND EXISTS (
+                                    SELECT 1
+                                    FROM utilisateurs technician
+                                    WHERE technician.id = $4
+                                      AND technician.entreprise_id = i.entreprise_id
+                                      AND technician.role = 'TECHNICIEN'
+                                      AND (
+                                          technician.permissions->>'view_all_reports' IS DISTINCT FROM 'false'
+                                          OR i.technicien_id = technician.id
+                                      )
+                                )
+                            )
+                            OR ($3 = 'CLIENT' AND c.utilisateur_id = $4)
+                       )`;
             values = [req.user.entreprise_id, suffix, req.user.role, req.user.id];
         }
         const result = await pool.query(query, values);
