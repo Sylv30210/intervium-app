@@ -3341,13 +3341,16 @@ async function finishMutation(view, successMessage) {
 async function withBusy(button, action) {
     if (!button || button.disabled) return;
     const previousContent = button.innerHTML;
+    const accessibleLabel = button.getAttribute("aria-label") || button.textContent.trim() || "Action";
     button.disabled = true;
     button.setAttribute("aria-busy", "true");
-    button.innerHTML = `<span class="spinner" aria-hidden="true"></span><span class="sr-only">Traitement en cours</span>`;
+    button.classList.add("is-loading");
+    button.innerHTML = `<span class="spinner" aria-hidden="true"></span><span class="loading-action-label">Traitement en cours…</span><span class="sr-only" role="status" aria-live="polite">${escapeHtml(` ${accessibleLabel} : traitement en cours`)}</span>`;
     try { await action(); } finally {
         if (button.isConnected) {
             button.disabled = false;
             button.removeAttribute("aria-busy");
+            button.classList.remove("is-loading");
             button.innerHTML = previousContent;
         }
     }
