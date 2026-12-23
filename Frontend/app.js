@@ -3069,7 +3069,7 @@ async function openIntervention(id) {
       <div id="edit-report-fields">${customReportFields}</div>
       <div id="report-autosave-status" class="autosave-status saved" role="status" aria-live="polite">${icon("check")} Enregistré</div>
       <button class="primary wide">Enregistrer le rapport</button>
-    </form><hr>${fileUpload({ id: "photo-file", name: "photo", label: "Ajouter des photos", help: "PNG, JPEG, WebP depuis l’appareil photo ou la photothèque", accept: "image/png,image/jpeg,image/webp", maxMb: 5, multiple: true })}<button class="secondary wide" id="upload-photo" type="button">${icon("upload")} Envoyer les photos</button>
+    </form><hr>${fileUpload({ id: "photo-file", name: "photo", label: "Ajouter des photos", help: "PNG, JPEG, WebP depuis l’appareil photo ou la photothèque", accept: "image/png,image/jpeg,image/webp", maxMb: 5, multiple: true })}<div id="photo-upload-progress" class="upload-progress" role="progressbar" aria-label="Progression de l’envoi des photos" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div class="upload-progress-track"><span class="upload-progress-bar"></span></div><p class="upload-progress-label" role="status" aria-live="polite"></p></div><button class="secondary wide" id="upload-photo" type="button">${icon("upload")} Envoyer les photos</button>
     ${mediaGallery(item, true)}${pdfButton(item, true)}${emailButton(item)}`);
 
     bindReportNavigation();
@@ -3183,6 +3183,45 @@ async function saveReportDraft(item, form) {
 window.addEventListener("beforeunload", (event) => { if (reportAutosavePending) { event.preventDefault(); event.returnValue = ""; } });
 window.addEventListener("online", () => { const form = document.getElementById("edit-intervention-form"); const item = interventions.find((entry) => String(entry.id) === String(form?.dataset.interventionId)); if (form && item && loadReportDraft(item)) saveReportDraft(item, form); });
 
+function uploadWithProgress(path, formData, onProgress) {
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", `/api${path}`);
+        xhr.withCredentials = true;
+        xhr.upload.addEventListener("progress", (event) => {
+            if (event.lengthComputable) onProgress?.(event.loaded, event.total);
+        });
+        xhr.addEventListener("load", () => {
+            let data = null;
+            if (xhr.status !== 204 && xhr.responseText) {
+                try { data = JSON.parse(xhr.responseText); }
+                catch { data = xhr.status >= 200 && xhr.status < 300 ? xhr.responseText : null; }
+            }
+            if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+            else {
+                const error = new Error(data?.error || `L’envoi a échoué (${xhr.status}).`);
+                error.status = xhr.status;
+                error.code = data?.code;
+                reject(error);
+            }
+        });
+        xhr.addEventListener("error", () => reject(new Error("Le serveur est inaccessible. Vérifiez votre connexion.")));
+        xhr.addEventListener("abort", () => reject(new Error("L’envoi a été interrompu.")));
+        xhr.send(formData);
+    });
+}
+
+function updateUploadProgress(loaded, total, completedFiles, totalFiles) {
+    const region = document.getElementById("photo-upload-progress");
+    const bar = region?.querySelector(".upload-progress-bar");
+    const label = region?.querySelector(".upload-progress-label");
+    if (!region || !bar || !label) return;
+    const percent = Math.max(0, Math.min(100, Math.round(((completedFiles + (total ? loaded / total : 0)) / totalFiles) * 100)));
+    bar.style.width = `${percent}%`;
+    region.setAttribute("aria-valuenow", String(percent));
+    label.textContent = `Envoi de ${completedFiles + 1}/${totalFiles} photo(s) · ${percent}%`;
+}
+
 async function uploadPhoto(id) {
     const item = interventions.find((entry) => String(entry.id) === String(id));
     const photoSections = (item?.modele_rapport_sections || []).filter((section) => ["photo", "multi_photo", "event_photos"].includes(section.type));
@@ -3199,14 +3238,26 @@ async function uploadPhoto(id) {
         return toast(`Le modèle autorise encore ${remaining} photo(s).`, true);
     }
     const button = document.getElementById("upload-photo");
+    const progress = document.getElementById("photo-upload-progress");
+    const progressBar = progress?.querySelector(".upload-progress-bar");
+    const progressLabel = progress?.querySelector(".upload-progress-label");
+    if (progress) {
+        progress.hidden = false;
+        progress.setAttribute("aria-valuenow", "0");
+        if (progressBar) progressBar.style.width = "0%";
+        if (progressLabel) progressLabel.textContent = `Préparation de ${files.length} photo(s)…`;
+    }
     await withBusy(button, async () => {
         const uploaded = [];
         try {
-            for (const file of files) {
+            for (let index = 0; index < files.length; index += 1) {
                 const formData = new FormData();
-                formData.append("photo", file);
-                const result = await api(`/uploads/photo/${id}`, { method: "POST", body: formData });
+                formData.append("photo", files[index]);
+                const result = await uploadWithProgress(`/uploads/photo/${id}`, formData, (loaded, total) => {
+                    updateUploadProgress(loaded, total, index, files.length);
+                });
                 uploaded.push(result.photo);
+                updateUploadProgress(1, 1, index + 1, files.length);
             }
             item.photos = [...(Array.isArray(item.photos) ? item.photos : []), ...uploaded];
             item.nombre_photos = item.photos.length;
@@ -3219,11 +3270,16 @@ async function uploadPhoto(id) {
                 openIntervention(id);
                 return toast(`${uploaded.length} photo(s) envoyée(s), puis l’import a échoué : ${error.message}`, true);
             }
+            if (progressLabel) progressLabel.textContent = `Échec de l’envoi : ${error.message}`;
             toast(error.message, true);
+        } finally {
+            if (progress) {
+                progress.hidden = true;
+                progress.removeAttribute("aria-valuenow");
+            }
         }
     });
 }
-
 function setupReportSignatureCanvases(interventionId, root) {
     root?.querySelectorAll("[data-signature-canvas]").forEach((canvas) => {
         const key = canvas.dataset.signatureCanvas;
