@@ -159,6 +159,25 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         }, { ...aiContext, toolCallId: "integration-ai-auto-report" });
         assert.equal(reportAction.action_completed, true);
         assert.match(reportAction.result.result.numero_rapport, /^\d{4}-\d{4}$/);
+
+        const equipmentHistory = await runAiTool("get_equipment_history", { id: machineAction.result.result.id }, aiContext);
+        assert.ok(Array.isArray(equipmentHistory.interventions));
+        const notificationList = await runAiTool("get_notifications", {}, aiContext);
+        assert.ok(Array.isArray(notificationList.items));
+        const emailConnections = await runAiTool("get_email_connections", {}, aiContext);
+        assert.ok(Array.isArray(emailConnections.connections));
+        const activityHistory = await runAiTool("get_activity_history", {}, aiContext);
+        assert.ok(Array.isArray(activityHistory.items));
+        const companySettingsDenied = await runAiTool("get_company_settings", {}, aiContext);
+        assert.match(companySettingsDenied.error, /désactivée/);
+        await agent.put("/api/ai/settings").send({
+            mode: "allow_all",
+            category_permissions: { clients: true, equipements: true, interventions: true, modeles: true, documents: true, equipe: true, parametres: true },
+        }).expect(200);
+        const companySettings = await runAiTool("get_company_settings", {}, aiContext);
+        assert.ok(companySettings.entreprise?.nom);
+        const systemStatus = await runAiTool("get_system_status", {}, aiContext);
+        assert.ok(Number.isFinite(systemStatus.database_bytes));
         const pendingReportUpdate = await runAiTool("update_report", {
             id: reportAction.result.result.id, compte_rendu: "Modification soumise à confirmation.",
         }, { ...aiContext, toolCallId: "integration-ai-report-update" });
