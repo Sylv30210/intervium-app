@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RUN_INTEGRATION_TESTS !== "true" }, async (t) => {
-    const [{ default: request }, { default: bcrypt }, { runMigrations }, { app }, { default: pool }, { default: sharp }, { createPersistentRateLimiter }] = await Promise.all([
-        import("supertest"), import("bcryptjs"), import("../database/migrate.js"), import("../server.js"), import("../config/database.js"), import("sharp"), import("../middleware/security.js"),
+    const [{ default: request }, { default: bcrypt }, { runMigrations }, { app }, { default: pool }, { default: sharp }, { createPersistentRateLimiter }, { generate, generateSecret }, { encryptSecret }] = await Promise.all([
+        import("supertest"), import("bcryptjs"), import("../database/migrate.js"), import("../server.js"), import("../config/database.js"), import("sharp"), import("../middleware/security.js"), import("otplib"), import("../services/secret-box.js"),
     ]);
     await runMigrations();
     const limiterName = `integration-${Date.now()}-${Math.random()}`;
