@@ -158,7 +158,7 @@ async function sendMessage(req, res, conversationId) {
         const history = await conversationHistory(conversation.id);
         await pool.query("INSERT INTO ai_messages (conversation_id,role,content) VALUES ($1,'user',$2)", [conversation.id, message]);
         const prompt = interventionId ? `${message}\n\nContexte demandé : intervention #${interventionId}. Utilise get_intervention avec cet identifiant avant de répondre.` : message;
-        const result = await generateAiReply({ message: prompt, history, user: req.user, conversationId: conversation.id, baseUrl: `${req.protocol}://${req.get("host")}`, origin: req.get("origin") || undefined });
+        const result = await generateAiReply({ message: prompt, history, user: req.user, conversationId: conversation.id, baseUrl: undefined, origin: req.get("origin") || undefined });
         await pool.query("INSERT INTO ai_messages (conversation_id,role,content,metadata) VALUES ($1,'assistant',$2,$3::jsonb)", [conversation.id, result.reply, JSON.stringify({ tool_calls: result.toolCalls, intervention_id: interventionId })]);
         await pool.query("UPDATE ai_conversations SET titre=CASE WHEN titre='Nouvelle conversation' THEN $1 ELSE titre END, updated_at=NOW() WHERE id=$2", [titleFor(message), conversation.id]);
         await pool.query("INSERT INTO ai_usage (entreprise_id,utilisateur_id,modele) VALUES ($1,$2,$3)", [entrepriseId, req.user.id, aiModelName()]);
