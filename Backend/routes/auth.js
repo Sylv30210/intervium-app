@@ -379,6 +379,7 @@ router.post("/totp/confirm", authRateLimit, async (req, res) => {
              WHERE id = $1`,
             [user.id]
         );
+        await revokeUserSessions(user.id);
         return res.json({ configured: true });
     } catch (error) {
         console.error("Échec de confirmation MFA", error);
