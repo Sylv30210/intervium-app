@@ -306,3 +306,96 @@ button.is-loading .spinner{flex:0 0 auto}
 button[aria-busy="true"]:focus-visible{outline:3px solid rgba(37,99,235,.42);outline-offset:3px}
 @media(max-width:768px){button.is-loading{min-height:44px}}
 @media(prefers-reduced-motion:reduce){button.is-loading .spinner{animation:none;border-right-color:currentColor;opacity:.8}}
+
+
+/* INTERVIUM DESIGN TOKENS — v1 */
+:root {
+  color-scheme: light;
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 18px;
+  --font-size-xl: 22px;
+  --font-size-2xl: 28px;
+  --font-size-display: 36px;
+  --line-height-tight: 1.2;
+  --line-height-normal: 1.5;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, .06);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, .08);
+  --shadow-lg: 0 18px 48px rgba(15, 23, 42, .14);
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-text: #182234;
+  --color-muted: #64748b;
+  --color-background: #f3f6fb;
+  --color-surface: #ffffff;
+  --color-surface-raised: #ffffff;
+  --color-border: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+  --color-danger: #b91c1c;
+  --color-danger-surface: #fee2e2;
+  --color-success: #15803d;
+  --color-warning: #92400e;
+}
+html[data-theme="dark"], html.theme-dark {
+  color-scheme: dark;
+  --color-primary: #60a5fa;
+  --color-primary-hover: #93c5fd;
+  --color-text: #e5edf8;
+  --color-muted: #94a3b8;
+  --color-background: #0b1120;
+  --color-surface: #111c2e;
+  --color-surface-raised: #17243a;
+  --color-border: #26364e;
+  --color-border-strong: #334155;
+  --color-danger: #fca5a5;
+  --color-danger-surface: #451a1a;
+  --color-success: #86efac;
+  --color-warning: #fde68a;
+}
+html[data-theme="glass"], html.theme-glass {
+  color-scheme: light;
+  --color-primary: #1d4ed8;
+  --color-primary-hover: #1e40af;
+  --color-text: #14213a;
+  --color-muted: #475569;
+  --color-background: #e9f1fb;
+  --color-surface: rgba(255,255,255,.72);
+  --color-surface-raised: rgba(255,255,255,.84);
+  --color-border: rgba(148,163,184,.32);
+  --color-border-strong: rgba(100,116,139,.42);
+  --shadow-sm: 0 2px 8px rgba(15,35,65,.06);
+  --shadow-md: 0 12px 30px rgba(15,35,65,.09);
+  --shadow-lg: 0 18px 48px rgba(15,35,65,.14);
+}
+body, button, input, select, textarea { font-family: var(--font-sans); }
+body { color: var(--color-text); background: var(--color-background); }
+button, input, select, textarea { font-size: var(--font-size-md); }
+:where(h1) { font-size: var(--font-size-2xl); line-height: var(--line-height-tight); letter-spacing: -.025em; }
+:where(h2) { line-height: var(--line-height-tight); letter-spacing: -.015em; }
+:where(p, li) { line-height: var(--line-height-normal); }
+:where(.muted, .field-help, .field label) { color: var(--color-muted); }
+:where(.panel, .stat, .template-card, .document-card) { border-radius: var(--radius-lg); }
+:where(.primary, .secondary, .danger, .field input, .field select, .field textarea) { border-radius: var(--radius-md); }
+:where(.panel, .stat) { border-color: var(--color-border); }
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(button, .dashboard-list-item, .upload-progress-bar) { scroll-behavior: auto; transition-duration: .01ms !important; }
+}
