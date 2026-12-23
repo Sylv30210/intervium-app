@@ -52,6 +52,30 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
     );
     const agent = request.agent(app);
     await agent.post("/api/auth/login").send({ email: "admin-a@example.test", password, totp_code: adminTotpCode }).expect(200);
+
+    const supportSecret = generateSecret();
+    const supportEncrypted = encryptSecret(supportSecret);
+    await pool.query(
+        `INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version,totp_secret_chiffre,totp_active)
+         VALUES($1,'Support Test','support-test@example.test',$2,'SUPER_DEVELOPPEUR','2026-07-17',$3,TRUE)`,
+        [firstCompany.rows[0].id, hash, supportEncrypted]
+    );
+    const supportAgent = request.agent(app);
+    const supportCode = () => generate({ secret: supportSecret });
+    await supportAgent.post("/api/auth/login")
+        .send({ email: "support-test@example.test", password, totp_code: await supportCode() })
+        .expect(200);
+    await supportAgent.post("/api/auth/support-session")
+        .send({ entreprise_id: secondCompany.rows[0].id })
+        .expect(200);
+    await supportAgent.get("/api/auth/me").expect(200);
+    await supportAgent.post("/api/auth/support-session/elevate")
+        .send({ password, totp_code: await supportCode() })
+        .expect(204);
+    await supportAgent.get("/api/auth/me").expect(200);
+    await supportAgent.delete("/api/auth/support-session").expect(204);
+    await supportAgent.get("/api/auth/me").expect(200);
+
     const today = await pool.query("SELECT CURRENT_DATE::TEXT AS date");
     const reportYear = today.rows[0].date.slice(0, 4);
     await pool.query(
