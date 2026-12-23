@@ -243,3 +243,28 @@ button,.button{max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywh
 .table td.actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:180px}
 .table td.actions button{flex:0 1 auto;white-space:normal;line-height:1.25}
 @media(max-width:768px){.panel-head{align-items:flex-start}.panel-head>.actions,.panel-head>div:last-child{max-width:100%}.actions>button{flex:0 1 auto}.modal .actions button{min-width:0}.builder-palette{display:flex;flex-wrap:wrap;gap:7px}.builder-palette button{flex:1 1 135px;max-width:100%}.settings-sidebar{flex-wrap:nowrap}.settings-sidebar button{flex:0 0 auto}}
+
+
+/* Fenêtre « Quoi de neuf » */
+.whats-new{display:grid;gap:12px;max-height:min(68dvh,680px);overflow:auto;padding-right:3px}
+.whats-new-intro{margin:0 0 2px;color:var(--muted,#64748b);line-height:1.45}
+.whats-new-item{display:grid;grid-template-columns:38px minmax(0,1fr);align-items:start;gap:11px;padding:12px;border:1px solid var(--border,#e2e8f0);border-radius:12px;background:var(--surface,#fff)}
+.whats-new-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:#eff6ff;color:#2563eb}
+.whats-new-icon .ui-icon{width:19px;height:19px}
+.whats-new-item strong{display:block;margin:1px 0 4px;font-size:13px}
+.whats-new-item p{margin:0;color:var(--muted,#64748b);font-size:12px;line-height:1.5}
+.whats-new-version{margin:0;color:var(--muted,#64748b);font-size:11px}
+.whats-new-actions{display:flex;justify-content:flex-end;gap:8px;padding-top:4px}
+.whats-new-actions button{min-width:0}
+html[data-theme="dark"] .whats-new-item,html.theme-dark .whats-new-item{background:#111c2e;border-color:#334155}
+html[data-theme="dark"] .whats-new-icon,html.theme-dark .whats-new-icon{background:#172e52;color:#93c5fd}
+html[data-theme="glass"] .whats-new-item,html.theme-glass .whats-new-item{background:rgba(255,255,255,.2);border-color:rgba(255,255,255,.35)}
+html[data-theme="glass"] .whats-new-icon,html.theme-glass .whats-new-icon{background:rgba(37,99,235,.12);color:#1d4ed8}
+@media(max-width:600px){
+  .whats-new{max-height:calc(72dvh - 12px);gap:9px}
+  .whats-new-item{grid-template-columns:32px minmax(0,1fr);gap:9px;padding:10px}
+  .whats-new-icon{width:32px;height:32px}
+  .whats-new-item p{font-size:11px;line-height:1.45}
+  .whats-new-actions{display:grid;grid-template-columns:1fr}
+  .whats-new-actions button{width:100%}
+}
