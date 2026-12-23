@@ -123,6 +123,7 @@ export function drawMixedText(doc, text, x, y, width, size = 10.5, fontName = "H
             const measured = doc.widthOfString(word);
             if (cursorX + measured > x + width && cursorX > x) nextLine(emojiSize * 1.25);
             doc.text(word, cursorX, cursorY, { width: measured + 1, lineBreak: false });
+            doc.y = cursorY;
             cursorX += measured;
         }
 
