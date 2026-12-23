@@ -85,7 +85,7 @@ router.put("/settings", async (req, res) => {
 router.get("/actions", async (req, res) => {
     const result = await pool.query(
         `SELECT id,tool_name,category,action_type,status,request->'summary' AS summary,
-                result,error_message,created_at,confirmed_at,completed_at
+                request->'args' AS details,result,error_message,created_at,confirmed_at,completed_at
          FROM ai_actions WHERE entreprise_id=$1 AND utilisateur_id=$2
          ORDER BY created_at DESC LIMIT 50`,
         [req.user.entreprise_id, req.user.id]
