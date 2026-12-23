@@ -500,7 +500,7 @@ router.put("/company", verifyToken, requireRole(["ADMIN"]), async (req, res) => 
 router.get("/users", verifyToken, requireRole(["ADMIN"]), async (req, res) => {
     try {
         const result = await pool.query(
-            `SELECT id, entreprise_id, nom, email, role, actif, signature_url, created_at, updated_at
+            `SELECT id, entreprise_id, nom, email, role, actif, signature_url, permissions, created_at, updated_at
              FROM utilisateurs
              WHERE entreprise_id = $1 AND role = 'TECHNICIEN'
              ORDER BY actif DESC, nom ASC, id ASC`,
@@ -534,7 +534,7 @@ router.post("/users", verifyToken, requireRole(["ADMIN"]), async (req, res) => {
             `INSERT INTO utilisateurs
                 (entreprise_id, nom, email, password, role, actif)
              VALUES ($1, $2, $3, $4, 'TECHNICIEN', TRUE)
-             RETURNING id, entreprise_id, nom, email, role, actif, signature_url, created_at, updated_at`,
+             RETURNING id, entreprise_id, nom, email, role, actif, signature_url, permissions, created_at, updated_at`,
             [req.user.entreprise_id, nom, email, hashedPassword]
         );
         await logActivity({ user: req.user, action: "CREATE", resourceType: "utilisateur", resourceId: result.rows[0].id, summary: `Technicien « ${result.rows[0].nom} » ajouté.` });
@@ -576,12 +576,15 @@ router.patch("/users/:id", verifyToken, requireRole(["ADMIN"]), async (req, res)
     const id = Number(req.params.id);
     const nom = typeof req.body.nom === "string" ? req.body.nom.trim().slice(0, 100) : undefined;
     const password = typeof req.body.password === "string" ? req.body.password : undefined;
+    const permissions = req.body.permissions;
+    const permissionKeys = ["create_reports", "edit_own_reports", "edit_all_reports", "delete_reports", "delete_all_reports", "send_reports", "send_all_reports"];
+    if (permissions !== undefined && (!permissions || typeof permissions !== "object" || Array.isArray(permissions) || Object.keys(permissions).some((key) => !permissionKeys.includes(key)) || permissionKeys.some((key) => typeof permissions[key] !== "boolean"))) return res.status(400).json({ error: "Autorisations technicien invalides." });
     if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: "Identifiant technicien invalide." });
     if (nom !== undefined && !nom) return res.status(400).json({ error: "Le nom du technicien est requis." });
     if (password !== undefined && password !== "" && password.length < 8) {
         return res.status(400).json({ error: "Le nouveau mot de passe doit contenir au moins 8 caractères." });
     }
-    if (nom === undefined && !password) return res.status(400).json({ error: "Aucune modification fournie." });
+    if (nom === undefined && !password && permissions === undefined) return res.status(400).json({ error: "Aucune modification fournie." });
 
     try {
         const assignments = [];
@@ -592,7 +595,11 @@ router.patch("/users/:id", verifyToken, requireRole(["ADMIN"]), async (req, res)
         }
         if (password) {
             values.push(await bcrypt.hash(password, 12));
-            assignments.push(`password = $${values.length}`, "doit_changer_mot_de_passe = FALSE");
+            assignments.push(`password = ${values.length}`, "doit_changer_mot_de_passe = FALSE");
+        }
+        if (permissions !== undefined) {
+            values.push(JSON.stringify(permissions));
+            assignments.push(`permissions = ${values.length}::jsonb`);
         }
         values.push(id, req.user.entreprise_id);
         const result = await pool.query(
