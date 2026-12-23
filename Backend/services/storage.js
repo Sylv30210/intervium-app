@@ -113,7 +113,16 @@ export async function removeStoredUpload(publicUrl) {
             type: asset.type,
             invalidate: true,
         });
-        return ["ok", "not found"].includes(result?.result);
+        if (result?.result === "ok") return true;
+        if (asset.type === "upload") {
+            const migrated = await cloudinary.uploader.destroy(`${asset.publicId}__authenticated`, {
+                resource_type: "image",
+                type: "authenticated",
+                invalidate: true,
+            });
+            return ["ok", "not found"].includes(migrated?.result);
+        }
+        return result?.result === "not found";
     }
 
     try {
@@ -149,7 +158,19 @@ export async function readStoredImage(publicUrl) {
                 type: asset.type,
                 expires_at: Math.floor(Date.now() / 1000) + 120,
             });
-        const response = await fetch(deliveryUrl, { signal: AbortSignal.timeout(10000) });
+        let response = await fetch(deliveryUrl, { signal: AbortSignal.timeout(10000) });
+        if (!response.ok && asset.type === "upload") {
+            const migratedUrl = cloudinary.utils.private_download_url(
+                `${asset.publicId}__authenticated`,
+                asset.format,
+                {
+                    resource_type: "image",
+                    type: "authenticated",
+                    expires_at: Math.floor(Date.now() / 1000) + 120,
+                }
+            );
+            response = await fetch(migratedUrl, { signal: AbortSignal.timeout(10000) });
+        }
         if (!response.ok) throw new Error(`Le stockage distant a répondu ${response.status}.`);
         const contentType = String(response.headers.get("content-type") || "").split(";", 1)[0].toLowerCase();
         if (!ALLOWED_STORED_IMAGE_TYPES.has(contentType)) throw new TypeError("Le média stocké n’est pas une image prise en charge.");
