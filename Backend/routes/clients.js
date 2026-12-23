@@ -35,6 +35,15 @@ function reportEmails(value, fallback = null) {
     return emails.length <= 20 && emails.every((email) => email.length <= 254 && validEmail(email)) ? emails : undefined;
 }
 
+async function technicianHasPermission(user, permissionKey) {
+    if (user.role !== "TECHNICIEN") return true;
+    const result = await pool.query(
+        "SELECT permissions FROM utilisateurs WHERE id = $1 AND entreprise_id = $2",
+        [user.id, user.entreprise_id]
+    );
+    return result.rows[0]?.permissions?.[permissionKey] === true;
+}
+
 async function validClientUser(utilisateurId, entrepriseId) {
     if (utilisateurId === null) return true;
     const result = await pool.query(
@@ -45,24 +54,12 @@ async function validClientUser(utilisateurId, entrepriseId) {
     return result.rowCount === 1;
 }
 
-async function technicianCanViewAll(user, permissionKey) {
-    if (user.role !== "TECHNICIEN") return true;
-    const result = await pool.query(
-        "SELECT permissions FROM utilisateurs WHERE id = $1 AND entreprise_id = $2",
-        [user.id, user.entreprise_id]
-    );
-    return result.rows[0]?.permissions?.[permissionKey] !== false;
-}
-
 async function accessibleClient(clientId, user) {
     const values = [clientId, user.entreprise_id];
     let accessFilter = "";
     if (user.role === "CLIENT") {
         values.push(user.id);
         accessFilter = "AND c.utilisateur_id = $3";
-    } else if (user.role === "TECHNICIEN" && !(await technicianCanViewAll(user, "view_all_clients"))) {
-        values.push(user.id);
-        accessFilter = "AND EXISTS (SELECT 1 FROM interventions i WHERE i.client_id = c.id AND i.entreprise_id = c.entreprise_id AND i.technicien_id = $3)";
     }
 
     const result = await pool.query(
@@ -85,9 +82,6 @@ router.get("/", async (req, res) => {
     if (req.user.role === "CLIENT") {
         values.push(req.user.id);
         accessFilter = `AND c.utilisateur_id = ${values.length}`;
-    } else if (req.user.role === "TECHNICIEN" && !(await technicianCanViewAll(req.user, "view_all_clients"))) {
-        values.push(req.user.id);
-        accessFilter = `AND EXISTS (SELECT 1 FROM interventions i WHERE i.client_id = c.id AND i.entreprise_id = c.entreprise_id AND i.technicien_id = ${values.length})`;
     }
 
     try {
@@ -143,7 +137,6 @@ router.get("/:id", async (req, res) => {
         const client = await accessibleClient(id, req.user);
         if (!client) return res.status(404).json({ error: "Client introuvable." });
 
-        const canViewAllEquipment = await technicianCanViewAll(req.user, "view_all_equipment");
         const interventionValues = [id, req.user.entreprise_id, limit, offset];
         const technicianFilter = req.user.role === "TECHNICIEN"
             ? `AND i.technicien_id = $5`
@@ -169,15 +162,8 @@ router.get("/:id", async (req, res) => {
                     LIMIT 1
                  ) last_i ON TRUE
                  WHERE e.client_id = $1 AND e.entreprise_id = $2
-                   AND ($3::boolean OR EXISTS (
-                       SELECT 1 FROM interventions assigned_i
-                       WHERE assigned_i.equipement_id = e.id
-                         AND assigned_i.client_id = e.client_id
-                         AND assigned_i.entreprise_id = e.entreprise_id
-                         AND assigned_i.technicien_id = $4
-                   ))
                  ORDER BY e.type ASC NULLS LAST, e.modele ASC NULLS LAST, e.id ASC`,
-                [id, req.user.entreprise_id, canViewAllEquipment, req.user.id]
+                [id, req.user.entreprise_id]
             ),
             pool.query(
                 `SELECT i.id, i.titre, i.description, i.compte_rendu, i.statut,
@@ -302,7 +288,7 @@ router.delete("/:clientId/contacts/:contactId", requireRole(["ADMIN"]), async (r
     }
 });
 
-router.post("/", requireRole(["ADMIN"]), async (req, res) => {
+router.post("/", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res) => {
     const nom = typeof req.body.nom === "string" ? req.body.nom.trim() : "";
     const utilisateurId =
         req.body.utilisateur_id == null ? null : positiveId(req.body.utilisateur_id);
@@ -313,6 +299,9 @@ router.post("/", requireRole(["ADMIN"]), async (req, res) => {
     }
 
     try {
+        if (!(await technicianHasPermission(req.user, "create_clients"))) {
+            return res.status(403).json({ error: "Vous n’avez pas l’autorisation de créer des clients." });
+        }
         if (!(await validClientUser(utilisateurId, req.user.entreprise_id))) {
             return res.status(400).json({ error: "Compte client invalide pour cette entreprise." });
         }
@@ -352,7 +341,7 @@ router.post("/", requireRole(["ADMIN"]), async (req, res) => {
     }
 });
 
-router.put("/:id", requireRole(["ADMIN"]), async (req, res) => {
+router.put("/:id", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res) => {
     const id = positiveId(req.params.id);
     if (!id) return res.status(400).json({ error: "Identifiant client invalide." });
 
@@ -394,6 +383,9 @@ router.put("/:id", requireRole(["ADMIN"]), async (req, res) => {
     }
 
     try {
+        if (!(await technicianHasPermission(req.user, "edit_clients"))) {
+            return res.status(403).json({ error: "Vous n’avez pas l’autorisation de modifier des clients." });
+        }
         if (supplied.includes("utilisateur_id")) {
             const index = supplied.indexOf("utilisateur_id");
             if (!(await validClientUser(values[index], req.user.entreprise_id))) {
