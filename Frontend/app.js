@@ -2895,13 +2895,12 @@ async function submitForm(event, path, view) {
 
 async function openIntervention(id) {
     let item = interventions.find((entry) => String(entry.id) === String(id));
-    if (!item) {
-        try {
-            item = await api(`/interventions/${encodeURIComponent(id)}`);
-            interventions.push(item);
-        } catch (error) {
-            return toast(`Impossible d’ouvrir ce rapport : ${error.message}`, true);
-        }
+    try {
+        const latest = await api(`/interventions/${encodeURIComponent(id)}`);
+        if (item) Object.assign(item, latest);
+        else { item = latest; interventions.push(item); }
+    } catch (error) {
+        if (!item) return toast(`Impossible d’ouvrir ce rapport : ${error.message}`, true);
     }
     const neighbors = await api(`/interventions/${item.id}/neighbors`).catch(() => null);
     if (item.report_locked_at) {
