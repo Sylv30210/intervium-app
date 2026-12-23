@@ -326,6 +326,74 @@ router.get("/options", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res) =>
     }
 });
 
+router.get("/wrapped", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res) => {
+    const year = Number.parseInt(req.query.year, 10);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+        return res.status(400).json({ error: "Année invalide." });
+    }
+    const values = [req.user.entreprise_id, `${year}-01-01`, `${year + 1}-01-01`];
+    const technicianFilter = req.user.role === "TECHNICIEN" ? "AND i.technicien_id = $4" : "";
+    if (req.user.role === "TECHNICIEN") values.push(req.user.id);
+    try {
+        const result = await pool.query(
+            `WITH year_reports AS (
+                SELECT i.id, i.client_id, i.equipement_id, i.technicien_id, i.statut,
+                       COALESCE(i.date_intervention, i.created_at::date) AS activity_date,
+                       c.nom AS client_name, COALESCE(e.type, e.modele, e.marque) AS equipment_name,
+                       u.nom AS technician_name
+                FROM interventions i
+                JOIN clients c ON c.id = i.client_id AND c.entreprise_id = i.entreprise_id
+                LEFT JOIN equipements e ON e.id = i.equipement_id AND e.entreprise_id = i.entreprise_id
+                LEFT JOIN utilisateurs u ON u.id = i.technicien_id AND u.entreprise_id = i.entreprise_id
+                WHERE i.entreprise_id = $1
+                  AND COALESCE(i.date_intervention, i.created_at::date) >= $2::date
+                  AND COALESCE(i.date_intervention, i.created_at::date) < $3::date
+                  ${technicianFilter}
+            ),
+            monthly AS (
+                SELECT EXTRACT(MONTH FROM activity_date)::INTEGER AS month,
+                       COUNT(*)::INTEGER AS count
+                FROM year_reports GROUP BY 1
+            ),
+            top_clients AS (
+                SELECT client_name AS name, COUNT(*)::INTEGER AS count
+                FROM year_reports GROUP BY client_name ORDER BY count DESC, name ASC LIMIT 5
+            ),
+            top_equipment AS (
+                SELECT equipment_name AS name, COUNT(*)::INTEGER AS count
+                FROM year_reports WHERE equipment_name IS NOT NULL
+                GROUP BY equipment_name ORDER BY count DESC, name ASC LIMIT 5
+            ),
+            top_technicians AS (
+                SELECT technician_name AS name, COUNT(*)::INTEGER AS count
+                FROM year_reports WHERE technician_name IS NOT NULL
+                GROUP BY technician_name ORDER BY count DESC, name ASC LIMIT 5
+            )
+            SELECT
+                (SELECT COUNT(*)::INTEGER FROM year_reports) AS reports,
+                (SELECT COUNT(*)::INTEGER FROM year_reports WHERE statut = 'TERMINEE') AS finished,
+                (SELECT COUNT(DISTINCT client_id)::INTEGER FROM year_reports) AS clients,
+                (SELECT COUNT(DISTINCT equipement_id)::INTEGER FROM year_reports WHERE equipement_id IS NOT NULL) AS equipments,
+                (SELECT COALESCE(SUM(nombre_destinataires), 0)::INTEGER
+                   FROM journal_envois_email
+                  WHERE entreprise_id = $1 AND statut = 'SENT'
+                    AND created_at >= $2::date AND created_at < $3::date
+                    ${req.user.role === "TECHNICIEN" ? "AND utilisateur_id = $4" : ""}) AS recipients,
+                (SELECT COALESCE(JSON_AGG(JSON_BUILD_OBJECT('month', month, 'count', count) ORDER BY month), '[]'::json) FROM monthly) AS monthly,
+                (SELECT COALESCE(JSON_AGG(JSON_BUILD_OBJECT('name', name, 'count', count) ORDER BY count DESC), '[]'::json) FROM top_clients) AS top_clients,
+                (SELECT COALESCE(JSON_AGG(JSON_BUILD_OBJECT('name', name, 'count', count) ORDER BY count DESC), '[]'::json) FROM top_equipment) AS top_equipment,
+                ${req.user.role === "ADMIN"
+                    ? "(SELECT COALESCE(JSON_AGG(JSON_BUILD_OBJECT('name', name, 'count', count) ORDER BY count DESC), '[]'::json) FROM top_technicians)"
+                    : "'[]'::json"} AS top_technicians`,
+            values
+        );
+        return res.json({ year, scope: req.user.role === "ADMIN" ? "company" : "personal", ...result.rows[0] });
+    } catch (error) {
+        console.error("Échec du Wrapped annuel", error);
+        return res.status(500).json({ error: "Impossible de générer le récapitulatif annuel." });
+    }
+});
+
 router.get("/stats", async (req, res) => {
     const values = [req.user.entreprise_id];
     let roleFilter = "";
