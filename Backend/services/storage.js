@@ -114,7 +114,7 @@ export async function removeStoredUpload(publicUrl) {
             invalidate: true,
         });
         if (result?.result === "ok") return true;
-        if (asset.type === "upload") {
+        if (asset.type === "upload" || asset.type === "private") {
             const migrated = await cloudinary.uploader.destroy(`${asset.publicId}__authenticated`, {
                 resource_type: "image",
                 type: "authenticated",
@@ -159,7 +159,7 @@ export async function readStoredImage(publicUrl) {
                 expires_at: Math.floor(Date.now() / 1000) + 120,
             });
         let response = await fetch(deliveryUrl, { signal: AbortSignal.timeout(10000) });
-        if (!response.ok && asset.type === "upload") {
+        if (!response.ok && (asset.type === "upload" || asset.type === "private")) {
             const migratedUrl = cloudinary.utils.private_download_url(
                 `${asset.publicId}__authenticated`,
                 asset.format,
