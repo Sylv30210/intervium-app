@@ -121,6 +121,30 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         }).expect(200);
         const deniedAction = await runAiTool("create_client", { nom: "AI must not create this" }, aiContext);
         assert.match(deniedAction.error, /Tout refuser/);
+        const deniedRead = await runAiTool("search_clients", { query: "Client" }, aiContext);
+        assert.match(deniedRead.error, /Tout refuser/);
+
+        await agent.put("/api/ai/settings").send({
+            mode: "allow_all",
+            category_permissions: { clients: false, equipements: false, interventions: false, modeles: false, documents: false, equipe: false, parametres: false },
+        }).expect(200);
+        for (const [tool, args] of [
+            ["search_clients", { query: "Client" }],
+            ["search_equipements", { query: "Pompe" }],
+            ["search_interventions", { query: "Rapport" }],
+            ["search_report_templates", { query: "Modèle" }],
+            ["search_technicians", { query: "Tech" }],
+            ["get_email_connections", {}],
+            ["get_company_settings", {}],
+            ["global_search", { query: "Client" }],
+            ["clients_without_recent_interventions", {}],
+            ["get_notifications", {}],
+            ["get_activity_history", {}],
+            ["search_commercial_documents", { query: "DEVIS" }],
+        ]) {
+            const blocked = await runAiTool(tool, args, aiContext);
+            assert.ok(blocked.error, `${tool} must respect its disabled category`);
+        }
 
         await agent.put("/api/ai/settings").send({
             mode: "ask_each",
