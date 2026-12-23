@@ -399,3 +399,26 @@ button, input, select, textarea { font-size: var(--font-size-md); }
 @media (prefers-reduced-motion: reduce) {
   :where(button, .dashboard-list-item, .upload-progress-bar) { scroll-behavior: auto; transition-duration: .01ms !important; }
 }
+
+
+/* Planning mobile : liste chronologique tactile */
+.planning-mobile-list{display:none}
+@media(max-width:768px){
+  .planning-mobile-list{display:grid;gap:8px;margin-top:12px}
+  .calendar-grid{display:none}
+  .planning-mobile-event{display:grid;grid-template-columns:minmax(88px,.72fr) minmax(0,1.7fr);grid-template-areas:"date main" "date status";align-items:center;gap:5px 12px;width:100%;min-height:76px;padding:13px 14px;border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-surface);color:var(--color-text);text-align:left;box-shadow:var(--shadow-sm);transition:transform .16s ease,border-color .16s ease,background-color .16s ease}
+  .planning-mobile-event:hover{transform:translateY(-1px);border-color:var(--color-primary)}
+  .planning-mobile-event:active{transform:scale(.99)}
+  .planning-mobile-date{grid-area:date;display:grid;gap:5px;align-self:stretch;align-content:center;border-right:1px solid var(--color-border);padding-right:10px}
+  .planning-mobile-date strong{font-size:var(--font-size-sm);line-height:1.3;text-transform:capitalize}
+  .planning-mobile-date span{font-size:var(--font-size-xs);font-weight:750;color:var(--color-primary);font-variant-numeric:tabular-nums}
+  .planning-mobile-main{grid-area:main;display:grid;gap:3px;min-width:0}
+  .planning-mobile-main strong,.planning-mobile-main span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .planning-mobile-main strong{font-size:var(--font-size-sm);font-weight:750}
+  .planning-mobile-main span{font-size:var(--font-size-xs);color:var(--color-muted)}
+  .planning-mobile-status{grid-area:status;justify-self:start;max-width:100%;font-size:11px}
+  .planning-mobile-empty{padding:24px 12px}
+}
+html[data-theme="dark"] .planning-mobile-event,html.theme-dark .planning-mobile-event{background:var(--color-surface);border-color:var(--color-border);color:var(--color-text)}
+html[data-theme="glass"] .planning-mobile-event,html.theme-glass .planning-mobile-event{background:rgba(255,255,255,.62);border-color:var(--color-border);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+@media(prefers-reduced-motion:reduce){.planning-mobile-event{transition:none}.planning-mobile-event:hover,.planning-mobile-event:active{transform:none}}
