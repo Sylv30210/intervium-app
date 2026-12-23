@@ -115,6 +115,7 @@ export function drawMixedText(doc, text, x, y, width, size = 10.5, fontName = "H
                 if (cursorX + measured > x + width) nextLine(emojiSize * 1.25);
                 else {
                     doc.text(word, cursorX, cursorY, { width: measured + 1, lineBreak: false });
+                    doc.y = cursorY;
                     cursorX += measured;
                 }
                 continue;
@@ -133,6 +134,7 @@ export function drawMixedText(doc, text, x, y, width, size = 10.5, fontName = "H
             cursorX += emojiSize + 1;
         } else {
             doc.text(match.text, cursorX, cursorY, { width: emojiSize, lineBreak: false });
+            doc.y = cursorY;
             cursorX += emojiSize;
         }
         cursorIndex = match.indices[1];
@@ -148,6 +150,7 @@ export function drawMixedText(doc, text, x, y, width, size = 10.5, fontName = "H
         const measured = doc.widthOfString(word);
         if (cursorX + measured > x + width && cursorX > x) nextLine(emojiSize * 1.25);
         doc.text(word, cursorX, cursorY, { width: measured + 1, lineBreak: false });
+        doc.y = cursorY;
         cursorX += measured;
     }
     doc.y = cursorY + emojiSize + 4;
