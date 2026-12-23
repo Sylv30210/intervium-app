@@ -2461,6 +2461,31 @@ function openNewTechnician() {
 }
 
 function bindTeamActions() {
+    document.querySelectorAll("[data-edit-technician-permissions]").forEach((button) => button.addEventListener("click", () => {
+        const user = technicians.find((entry) => String(entry.id) === String(button.dataset.editTechnicianPermissions));
+        if (!user) return;
+        const defaults = { create_reports: true, edit_own_reports: true, edit_all_reports: false, delete_reports: false, delete_all_reports: false, send_reports: true, send_all_reports: false };
+        const permissions = { ...defaults, ...(user.permissions || {}) };
+        const options = [["create_reports","Créer des rapports"],["edit_own_reports","Modifier ses propres rapports"],["edit_all_reports","Modifier les rapports des autres techniciens"],["delete_reports","Supprimer ses propres rapports"],["delete_all_reports","Supprimer les rapports des autres techniciens"],["send_reports","Envoyer ses propres rapports par e-mail"],["send_all_reports","Envoyer les rapports des autres techniciens"]];
+        modal(`Autorisations — ${escapeHtml(user.nom)}`, `<form id="technician-permissions-form"><p class="muted">Les techniciens peuvent consulter tous les rapports de l’entreprise. Ces réglages déterminent les actions qu’ils peuvent effectuer.</p><div class="permission-list">${options.map(([key,label]) => `<label class="permission-option"><input type="checkbox" name="${key}" ${permissions[key] ? "checked" : ""}><span>${label}</span></label>`).join("")}</div><button class="primary wide" type="submit">Enregistrer les autorisations</button></form>`);
+        document.getElementById("technician-permissions-form").addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const form = formFromSubmitEvent(event);
+            const submit = form.querySelector("button[type='submit']");
+            const nextPermissions = Object.fromEntries(options.map(([key]) => [key, form.elements[key].checked]));
+            if (nextPermissions.delete_all_reports && !nextPermissions.delete_reports) return toast("Autorisez d’abord la suppression des rapports.", true);
+            if (nextPermissions.send_all_reports && !nextPermissions.send_reports) return toast("Autorisez d’abord l’envoi des rapports.", true);
+            await withBusy(submit, async () => {
+                try {
+                    const result = await api(`/auth/users/${user.id}`, { method: "PATCH", body: JSON.stringify({ permissions: nextPermissions }) });
+                    replaceTechnician(result.user);
+                    closeModal(true);
+                    renderMain("equipe");
+                    toast("Autorisations enregistrées.");
+                } catch (error) { toast(error.message, true); }
+            });
+        });
+    }));
     document.querySelectorAll("[data-edit-technician-profile]").forEach((button) => button.addEventListener("click", () => {
         const user = technicians.find((entry) => String(entry.id) === String(button.dataset.editTechnicianProfile));
         if (!user) return;
@@ -2871,6 +2896,25 @@ async function openIntervention(id) {
         }
     }
     const neighbors = await api(`/interventions/${item.id}/neighbors`).catch(() => null);
+    if (item.report_locked_at) {
+        modal("Rapport verrouillé", `${reportNavigation(neighbors)}<div class="locked-report-notice"><strong>Rapport envoyé par e-mail</strong><p>Ce rapport est verrouillé depuis le ${formatDate(item.report_locked_at)}. Il ne peut plus être modifié.</p></div><p><strong>${escapeHtml(item.titre)}</strong><br><span class="muted">${escapeHtml(item.client_nom)} · ${formatDate(item.date_intervention)}</span></p><div class="field"><label>Compte-rendu</label><p>${escapeHtml(item.compte_rendu || "Aucun compte-rendu.")}</p></div>${reportDataSummary(item)}${mediaGallery(item)}${pdfButton(item)}${currentUser.role === "ADMIN" ? '<button class="primary wide" id="unlock-report" type="button">Déverrouiller ce rapport</button>' : ""}`);
+        bindReportNavigation();
+        bindPdfDownload();
+        if (currentUser.role === "ADMIN") document.getElementById("unlock-report")?.addEventListener("click", async (event) => {
+            await withBusy(event.currentTarget, async () => {
+                try {
+                    await api(`/interventions/${item.id}/unlock`, { method: "POST" });
+                    item.report_locked_at = null;
+                    item.report_locked_by = null;
+                    closeModal(true);
+                    toast("Rapport déverrouillé.");
+                    await openIntervention(item.id);
+                } catch (error) { toast(error.message, true); }
+            });
+        });
+        return;
+    }
+
     if (currentUser.role === "CLIENT") {
         modal("Rapport", `${reportNavigation(neighbors)}<p><strong>${escapeHtml(item.titre)}</strong><br><span class="muted">${escapeHtml(item.client_nom)} · ${formatDate(item.date_intervention)}</span></p><div class="field"><label>Description</label><p>${escapeHtml(item.description || "Aucune description.")}</p></div><div class="field"><label>Compte-rendu</label><p>${escapeHtml(item.compte_rendu || "Compte-rendu non disponible.")}</p></div>${reportDataSummary(item)}${mediaGallery(item)}${pdfButton(item)}`);
         bindReportNavigation();
