@@ -322,12 +322,12 @@ export function pdfFieldTitleBox(textHeight, titleStyle = pdfFieldTitleStyle()) 
     return { paddingY, height, textOffsetY, gapAfter };
 }
 
-function reportField(doc, label, value, showLabel = true, x = 48, width = doc.page.width - 96, titleStyle = pdfFieldTitleStyle()) {
+function reportField(doc, label, value, showLabel = true, x = 48, width = doc.page.width - 96, titleStyle = pdfFieldTitleStyle(), showWhenEmpty = false) {
     const text = String(value ?? "").trim();
-    if (!text) return;
+    if (!text && !showWhenEmpty) return;
     ensureSpace(doc, showLabel ? 42 : 28);
     if (showLabel) fieldLabel(doc, label, x, width, titleStyle);
-    drawMixedText(doc, text, x, doc.y, width, 10.5);
+    if (text) drawMixedText(doc, text, x, doc.y, width, 10.5);
     doc.moveDown(0.45);
     doc.x = 48;
 }
@@ -353,12 +353,14 @@ export function checkboxValueUsesCheckmark(section, rawValue) {
         (section.listMode === "checkboxes" || section.type === "checkbox");
 }
 
-function reportCheckboxField(doc, label, values, showLabel = true, x = 48, width = doc.page.width - 96, titleStyle = pdfFieldTitleStyle()) {
+function reportCheckboxField(doc, label, values, showLabel = true, x = 48, width = doc.page.width - 96, titleStyle = pdfFieldTitleStyle(), showWhenEmpty = false) {
     const entries = Array.isArray(values) ? values.map((entry) => String(entry)).filter(Boolean) : [];
+    if (!entries.length && !showWhenEmpty) return;
     ensureSpace(doc, (showLabel ? 20 : 0) + Math.max(1, entries.length) * 16 + 12);
     if (showLabel) fieldLabel(doc, label, x, width, titleStyle);
     if (!entries.length) {
         doc.x = 48;
+        doc.moveDown(0.45);
         return;
     }
     for (const entry of entries) {
@@ -503,7 +505,9 @@ function reportTable(doc, section, rows, titleStyle = pdfFieldTitleStyle()) {
           : ["Colonne 1", "Colonne 2"].map((label, index) => ({ key: `c${index}`, label, type: "text", width: 3 }));
     const safeRows = Array.isArray(rows) ? rows : [];
     if (!safeRows.length) {
-        reportField(doc, section.label, "Aucune ligne renseignée", section.showLabel !== false, 48, doc.page.width - 96, titleStyle);
+        if (section.showWhenEmpty === true) {
+            reportField(doc, section.label, "Aucune ligne renseignée", section.showLabel !== false, 48, doc.page.width - 96, titleStyle, true);
+        }
         return;
     }
     const compactTableHeight = 46 + safeRows.length * 34 + (section.type === "price_table" ? 24 : 0);
@@ -619,6 +623,7 @@ export async function generateInterventionPdf({ intervention, equipments, photos
             const signerName = field.type === "technician_signature"
                 ? technicianSignatureName(intervention, templateData, field)
                 : signatureName(templateData, field);
+            if (!fieldSignature && field.showWhenEmpty !== true) return;
             reportSignatureLabel(doc, field.label || "Signature", pdfFieldLabelVisible(field), x, width, fieldTitleStyle);
             if (fieldSignature) {
                 drawSignatureBlock(doc, fieldSignature, "", signerName, x, width);
@@ -630,6 +635,7 @@ export async function generateInterventionPdf({ intervention, equipments, photos
         };
         const renderPhotoBlock = (field, sectionPhotos) => {
             if (pdfConfig.showPhotos === false) return;
+            if (!sectionPhotos.length && field.showWhenEmpty !== true) return;
             const layout = pdfPhotoGridLayout(field, doc.page.width);
             ensureSpace(doc, layout.rowAdvance + 38);
             if (pdfFieldLabelVisible(field)) sectionTitle(doc, field.label || "Photos du terrain");
@@ -669,7 +675,10 @@ export async function generateInterventionPdf({ intervention, equipments, photos
                 const placement = pdfHalfWidthPlacement(field, nextField);
                 if (signatureTypes.has(field.type)) {
                     if (pdfConfig.showSignature === false) continue;
-                    if (placement.pairsWithNext && signatureTypes.has(nextField?.type)) {
+                    if (!templateSignatures.get(field.key) && field.showWhenEmpty !== true) continue;
+                    const nextSignatureVisible = signatureTypes.has(nextField?.type) &&
+                        (templateSignatures.get(nextField.key) || nextField.showWhenEmpty === true);
+                    if (placement.pairsWithNext && nextSignatureVisible) {
                         const gap = 14;
                         const halfWidth = (doc.page.width - 96 - gap) / 2;
                         ensureSpace(doc, Math.max(signatureRenderHeight(field), signatureRenderHeight(nextField)) + 38);
@@ -700,12 +709,12 @@ export async function generateInterventionPdf({ intervention, equipments, photos
                     const startY = doc.y;
                     const gap = 14;
                     const halfWidth = (doc.page.width - 96 - gap) / 2;
-                    if (checkboxValueUsesCheckmark(field, rawValue)) reportCheckboxField(doc, field.label || field.key, rawValue, pdfFieldLabelVisible(field), 48, halfWidth, fieldTitleStyle);
-                    else reportField(doc, field.label || field.key, reportFieldValue(field, rawValue, equipments[0]), pdfFieldLabelVisible(field), 48, halfWidth, fieldTitleStyle);
+                    if (checkboxValueUsesCheckmark(field, rawValue)) reportCheckboxField(doc, field.label || field.key, rawValue, pdfFieldLabelVisible(field), 48, halfWidth, fieldTitleStyle, field.showWhenEmpty === true);
+                    else reportField(doc, field.label || field.key, reportFieldValue(field, rawValue, equipments[0]), pdfFieldLabelVisible(field), 48, halfWidth, fieldTitleStyle, field.showWhenEmpty === true);
                     const firstBottom = doc.y;
                     doc.y = startY;
-                    if (checkboxValueUsesCheckmark(nextField, templateData[nextField.key])) reportCheckboxField(doc, nextField.label || nextField.key, templateData[nextField.key], pdfFieldLabelVisible(nextField), 48 + halfWidth + gap, halfWidth, fieldTitleStyle);
-                    else reportField(doc, nextField.label || nextField.key, reportFieldValue(nextField, reportTemplateFieldValue(nextField, templateData, intervention), equipments[0]), pdfFieldLabelVisible(nextField), 48 + halfWidth + gap, halfWidth, fieldTitleStyle);
+                    if (checkboxValueUsesCheckmark(nextField, templateData[nextField.key])) reportCheckboxField(doc, nextField.label || nextField.key, templateData[nextField.key], pdfFieldLabelVisible(nextField), 48 + halfWidth + gap, halfWidth, fieldTitleStyle, nextField.showWhenEmpty === true);
+                    else reportField(doc, nextField.label || nextField.key, reportFieldValue(nextField, reportTemplateFieldValue(nextField, templateData, intervention), equipments[0]), pdfFieldLabelVisible(nextField), 48 + halfWidth + gap, halfWidth, fieldTitleStyle, nextField.showWhenEmpty === true);
                     doc.y = Math.max(firstBottom, doc.y);
                     fieldIndex += 1;
                     continue;
@@ -717,8 +726,8 @@ export async function generateInterventionPdf({ intervention, equipments, photos
                     else reportField(doc, field.label || field.key, reportFieldValue(field, rawValue, equipments[0]), pdfFieldLabelVisible(field), 48, halfWidth, fieldTitleStyle);
                     continue;
                 }
-                if (checkboxValueUsesCheckmark(field, rawValue)) reportCheckboxField(doc, field.label || field.key, rawValue, pdfFieldLabelVisible(field), 48, doc.page.width - 96, fieldTitleStyle);
-                else reportField(doc, field.label || field.key, reportFieldValue(field, rawValue, equipments[0]), pdfFieldLabelVisible(field), 48, doc.page.width - 96, fieldTitleStyle);
+                if (checkboxValueUsesCheckmark(field, rawValue)) reportCheckboxField(doc, field.label || field.key, rawValue, pdfFieldLabelVisible(field), 48, doc.page.width - 96, fieldTitleStyle, field.showWhenEmpty === true);
+                else reportField(doc, field.label || field.key, reportFieldValue(field, rawValue, equipments[0]), pdfFieldLabelVisible(field), 48, doc.page.width - 96, fieldTitleStyle, field.showWhenEmpty === true);
             }
         }
 
