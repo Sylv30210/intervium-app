@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { allocatePhotosToSections, checkboxValueUsesCheckmark, contactLines, drawMixedText, interventionPdfFilename, pdfFieldLabelVisible, pdfFieldTitleBox, pdfFieldTitleStyle, pdfHalfWidthPlacement, pdfPhotoGridLayout, prepareEmojiAssets, renderPdfFooterText, reportTableCellValue, reportTemplateFieldValue, reportValue, signatureFrameLayout } from "../services/pdf.js";
+import { allocatePhotosToSections, checkboxValueUsesCheckmark, contactLines, drawMixedText, interventionPdfFilename, pdfFieldLabelVisible, pdfFieldTitleBox, pdfFieldTitleStyle, pdfHalfWidthPlacement, pdfPhotoGridLayout, prepareEmojiAssets, renderPdfFooterText, reportTableCellValue, reportTemplateFieldValue, reportValue, formatScheduledDate, signatureFrameLayout } from "../services/pdf.js";
 
 test("un champ demi-largeur reste en demi-colonne même lorsqu’il est seul", () => {
     assert.deepEqual(pdfHalfWidthPlacement({ type: "address", width: "half" }, null), {
@@ -44,6 +44,15 @@ test("la date du modèle est renseignée même si aucune valeur n’a été enre
     assert.equal(reportTemplateFieldValue({ type: "date", key: "date_visite" }, {}, {}, now), "2026-12-23");
     assert.equal(reportTemplateFieldValue({ type: "scheduled_date", key: "date_planifiee" }, {}, { date_intervention: "2026-12-19" }, now), "2026-12-19");
     assert.equal(reportTemplateFieldValue({ type: "date", key: "date_visite" }, { date_visite: "2026-12-20" }, {}, now), "2026-12-20");
+});
+
+test("le bloc Date d’intervention utilise toujours la date de la fiche pour le PDF", () => {
+    const intervention = { date_intervention: "2026-12-19" };
+    assert.equal(reportTemplateFieldValue({ type: "scheduled_date", key: "date_planifiee" }, {}, intervention), "2026-12-19");
+    assert.equal(reportTemplateFieldValue({ type: "date", key: "date_intervention", label: "Date d’intervention" }, {}, intervention), "2026-12-19");
+    assert.equal(reportTemplateFieldValue({ type: "date", key: "date_visite", label: "Date d’intervention" }, { date_visite: "2026-12-20" }, intervention), "2026-12-19");
+    assert.equal(formatScheduledDate("2026-12-19"), "19/12/2026");
+    assert.equal(formatScheduledDate(new Date(2026, 11, 19, 12)), "19/12/2026");
 });
 
 test("un titre de signature décoché reste masqué dans le PDF", () => {
