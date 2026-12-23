@@ -188,7 +188,10 @@ router.get("/", async (req, res) => {
 
     if (req.user.role === "CLIENT") {
         values.push(req.user.id);
-        roleFilter = `AND c.utilisateur_id = $${values.length}`;
+        roleFilter = `AND c.utilisateur_id = ${values.length}`;
+    } else if (req.user.role === "TECHNICIEN" && (await getTechnicianPermissions(req.user)).view_all_reports === false) {
+        values.push(req.user.id);
+        roleFilter = `AND i.technicien_id = ${values.length}`;
     }
 
     try {
@@ -524,8 +527,12 @@ router.get("/:id", async (req, res) => {
     const id = positiveId(req.params.id);
     if (!id) return res.status(400).json({ error: "Identifiant intervention invalide." });
     const values = [id, req.user.entreprise_id];
-    const clientFilter = req.user.role === "CLIENT" ? "AND c.utilisateur_id = $3" : "";
+    let clientFilter = req.user.role === "CLIENT" ? "AND c.utilisateur_id = $3" : "";
     if (req.user.role === "CLIENT") values.push(req.user.id);
+    if (req.user.role === "TECHNICIEN" && (await getTechnicianPermissions(req.user)).view_all_reports === false) {
+        values.push(req.user.id);
+        clientFilter += ` AND i.technicien_id = ${values.length}`;
+    }
     try {
         const result = await pool.query(
             `SELECT i.*, c.nom AS client_nom,
@@ -566,6 +573,9 @@ router.get("/:id/neighbors", async (req, res) => {
     if (req.user.role === "CLIENT") {
         values.push(req.user.id);
         roleFilter = "AND c.utilisateur_id = $3";
+    } else if (req.user.role === "TECHNICIEN" && (await getTechnicianPermissions(req.user)).view_all_reports === false) {
+        values.push(req.user.id);
+        roleFilter = `AND i.technicien_id = ${values.length}`;
     }
     try {
         const currentResult = await pool.query(
@@ -585,6 +595,9 @@ router.get("/:id/neighbors", async (req, res) => {
         if (req.user.role === "CLIENT") {
             neighborValues.push(req.user.id);
             neighborRoleFilter = "AND c.utilisateur_id = $3";
+        } else if (req.user.role === "TECHNICIEN" && (await getTechnicianPermissions(req.user)).view_all_reports === false) {
+            neighborValues.push(req.user.id);
+            neighborRoleFilter = `AND i.technicien_id = ${neighborValues.length}`;
         }
         const neighborResult = await pool.query(
             `WITH ranked AS (
@@ -632,6 +645,7 @@ router.get("/:id/pdf", async (req, res) => {
         return res.status(400).json({ error: "Sélection de photos invalide." });
     }
 
+    const canViewOtherReports = req.user.role !== "TECHNICIEN" || (await getTechnicianPermissions(req.user)).view_all_reports !== false;
     try {
         const result = await pool.query(
             `SELECT i.*, e.nom AS entreprise_nom,
@@ -651,8 +665,9 @@ router.get("/:id/pdf", async (req, res) => {
                ON u.id = i.technicien_id AND u.entreprise_id = i.entreprise_id
              LEFT JOIN modeles_rapport m
                ON m.id = i.modele_rapport_id AND m.entreprise_id = i.entreprise_id
-             WHERE i.id = $1 AND i.entreprise_id = $2`,
-            [id, req.user.entreprise_id]
+             WHERE i.id = $1 AND i.entreprise_id = $2
+               AND ($3::boolean OR i.technicien_id = $4)`,
+            [id, req.user.entreprise_id, canViewOtherReports, req.user.id]
         );
         const intervention = result.rows[0];
 
