@@ -26,10 +26,24 @@ export async function callInterviumApi({ user, baseUrl, origin, method = "GET", 
         } : {}),
     };
     const token = jwt.sign(tokenPayload, process.env.JWT_SECRET, { algorithm: "HS256", expiresIn: "60s" });
+    const configuredPort = Number.parseInt(process.env.PORT || "5000", 10);
+    const servicePort = Number.isSafeInteger(configuredPort) && configuredPort > 0 && configuredPort <= 65535 ? configuredPort : 5000;
+    let targetBaseUrl = `http://127.0.0.1:${servicePort}`;
+    if (process.env.NODE_ENV === "test" && baseUrl) {
+        const testUrl = new URL(baseUrl);
+        if (testUrl.protocol !== "http:" || !["127.0.0.1", "::1", "localhost"].includes(testUrl.hostname)) {
+            throw new Error("AI_INTERNAL_TEST_URL_NOT_LOOPBACK");
+        }
+        targetBaseUrl = testUrl.origin;
+    }
+    const targetUrl = new URL(path, targetBaseUrl);
+    if (targetUrl.hostname !== "127.0.0.1" && targetUrl.hostname !== "::1" && targetUrl.hostname !== "localhost") {
+        throw new Error("AI_INTERNAL_DESTINATION_NOT_LOOPBACK");
+    }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), INTERNAL_TIMEOUT_MS);
     try {
-        const response = await fetch(new URL(path, baseUrl), {
+        const response = await fetch(targetUrl, {
             method,
             headers: {
                 Cookie: `intervium_sid=${encodeURIComponent(token)}`,
