@@ -158,7 +158,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             donnees_rapport: {},
         }, { ...aiContext, toolCallId: "integration-ai-auto-report" });
         assert.equal(reportAction.action_completed, true);
-        assert.match(reportAction.result.numero_rapport, /^\\d{4}-\\d{4}$/);
+        assert.match(reportAction.result.numero_rapport, /^\d{4}-\d{4}$/);
         const pendingReportUpdate = await runAiTool("update_report", {
             id: reportAction.result.id, compte_rendu: "Modification soumise à confirmation.",
         }, { ...aiContext, toolCallId: "integration-ai-report-update" });
