@@ -15,7 +15,7 @@ It does not create a Render service, apply migrations, or prove infrastructure-l
 
 ## Application-level guarantees
 
-- Startup and migration entry points validate both PostgreSQL URLs before creating a pool or opening a connection.
+- Startup and migration entry points validate both PostgreSQL URLs before creating a pool or opening a connection, then query the connected database identity before serving traffic or executing DDL.
 - Database URLs must use PostgreSQL, their hostnames must exactly match the staging allowlist, and both must name the configured validation database. Legacy `DB_*` connection fallbacks are rejected.
 - Email sends and SMTP connection setup/testing are blocked unconditionally in staging.
 - Google and Microsoft OAuth configuration and token use are disabled in staging.

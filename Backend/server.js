@@ -5,7 +5,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import * as Sentry from "@sentry/node";
-import { initializeStagingSafety, isStagingEnvironment } from "./config/staging-safety.js";
+import { assertConnectedStagingDatabase, initializeStagingSafety, isStagingEnvironment } from "./config/staging-safety.js";
 
 initializeStagingSafety();
 
@@ -212,6 +212,7 @@ app.use((error, req, res, _next) => {
 
 export async function startServer() {
     console.log("Vérification des migrations PostgreSQL...");
+    await assertConnectedStagingDatabase(pool, "APP");
     await runMigrations();
     await ensureUploadDirectories();
     const server = app.listen(port, "0.0.0.0", () => console.log(`Intervium écoute sur le port ${port}`));

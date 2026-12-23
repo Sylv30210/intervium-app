@@ -95,6 +95,13 @@ export function assertStagingHttpDestination(input, env = process.env) {
     return true;
 }
 
+export async function assertConnectedStagingDatabase(client, label = "APP", env = process.env) {
+    if (!STAGING(env)) return true;
+    const result = await client.query("SELECT current_database() AS database_name");
+    if (result.rows?.[0]?.database_name !== env.STAGING_DATABASE_NAME) fail(`STAGING_${label}_DATABASE_IDENTITY_MISMATCH`);
+    return true;
+}
+
 export function assertStagingBackupsDisabled(env = process.env) {
     if (STAGING(env)) fail("STAGING_BACKUPS_DISABLED");
     return true;

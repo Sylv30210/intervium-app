@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-    assertStagingBackupsDisabled, assertStagingDatabaseConfig,
+    assertConnectedStagingDatabase, assertStagingBackupsDisabled, assertStagingDatabaseConfig,
     assertStagingExternalServicesDisabled, assertStagingHttpDestination, assertStagingSecrets,
 } from "../config/staging-safety.js";
 import { migrationPoolConfig } from "../database/migrate.js";
@@ -108,6 +108,13 @@ function withStagingEnvironment(env, callback) {
     }
 }
 
+test("connected staging database identity is checked before use", async () => {
+    const env = valid();
+    const matching = { query: async () => ({ rows: [{ database_name: env.STAGING_DATABASE_NAME }] }) };
+    const wrong = { query: async () => ({ rows: [{ database_name: "production" }] }) };
+    assert.equal(await assertConnectedStagingDatabase(matching, "APP", env), true);
+    await assert.rejects(assertConnectedStagingDatabase(wrong, "MIGRATION", env), /STAGING_MIGRATION_DATABASE_IDENTITY_MISMATCH/);
+});
 test("migration pool uses the separately validated migration URL", () => {
     const env = valid();
     withStagingEnvironment(env, () => {
