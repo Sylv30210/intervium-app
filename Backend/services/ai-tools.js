@@ -84,6 +84,8 @@ async function handleAction(name,args,ctx){
  if(!row)return{error:"Impossible d'enregistrer l'action IA."};
  if(row.status==="EXECUTED")return{action_completed:true,action_id:row.id,...info,...(row.result||{})};
  if(row.status==="FAILED")return{action_completed:false,action_id:row.id,error:row.error_message||"Cette action a déjà échoué."};
+ if(row.status==="REJECTED")return{action_completed:false,action_id:row.id,error:"Cette action a déjà été refusée."};
+ if(row.status==="EXPIRED")return{action_completed:false,action_id:row.id,error:"Cette confirmation a expiré. Demandez une nouvelle action."};
  if(row.status==="EXECUTING")return{action_in_progress:true,action_id:row.id,...info};
  if(s.mode==="ask_each"||action.alwaysConfirm)return{confirmation_required:true,action_id:row.id,status:row.status,...info,message:"En attente de confirmation. L'action n'a pas été exécutée."};
  const claim=await pool.query("UPDATE ai_actions SET status='EXECUTING',confirmed_at=NOW() WHERE id=$1 AND status='PENDING' RETURNING id",[row.id]);
