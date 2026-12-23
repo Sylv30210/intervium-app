@@ -65,7 +65,7 @@ async function summary(name,a,user){
   delete_commercial_document:["SELECT CONCAT_WS(' · ',type,numero) AS label FROM documents_commerciaux WHERE id=$1 AND entreprise_id=$2",[a.id,user.entreprise_id]],
   delete_client_contact:["SELECT nom AS label FROM contacts_clients WHERE id=$1 AND client_id=$2 AND entreprise_id=$3",[a.contact_id,a.client_id,user.entreprise_id]],
  };
- if(lookups[name]){const [sql,values]=lookups[name];const result=await pool.query(sql,values);if(result.rows[0]?.label)target=result.rows[0].label;}
+ if(lookups[name] && user.role==="ADMIN"){const [sql,values]=lookups[name];const result=await pool.query(sql,values);if(result.rows[0]?.label)target=result.rows[0].label;}
  return{title:labels[name]||name,target};
 }
 async function execute(name,args,ctx){const action=ACTIONS[name];const path=action.path(args);if(path.includes("/null"))throw new Error("Identifiant invalide.");const body=action.method==="DELETE"||action.method==="HEAD"?undefined:Object.fromEntries(Object.entries(args).filter(([key])=>key!=="id"));const r=await callInterviumApi({user:ctx.user,baseUrl:ctx.baseUrl,origin:ctx.origin,method:action.method,path,body});return{http_status:r.status,result:compact(r.data??{success:true})};}
