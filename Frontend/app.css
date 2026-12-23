@@ -672,3 +672,72 @@ html[data-theme="dark"] .badge.off,html.theme-dark .badge.off{background:var(--c
 .report-title-line{display:block;min-width:0;margin-top:4px;overflow-wrap:anywhere}
 @media(max-width:768px){.report-number-line .copy-value-button{width:44px;min-width:44px;height:44px;min-height:44px}}
 @media(prefers-reduced-motion:reduce){.report-number-line .copy-value-button{transition:none}}
+
+
+/* Intervium Wrapped — annual recap */
+.wrapped-page{display:grid;gap:24px;min-width:0;padding-bottom:24px}
+.wrapped-hero{position:relative;isolation:isolate;overflow:hidden;min-height:320px;padding:clamp(24px,5vw,56px);border-radius:24px;background:linear-gradient(130deg,#17152f 0%,#30266b 48%,#7544a5 100%);color:#fff;box-shadow:0 18px 48px rgba(38,25,91,.2)}
+.wrapped-hero-top{display:flex;align-items:center;justify-content:space-between;gap:16px;position:relative;z-index:2}
+.wrapped-kicker,.wrapped-eyebrow,.wrapped-section-heading>span{font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+.wrapped-year-label{display:flex;align-items:center;gap:8px;font-size:12px;color:rgba(255,255,255,.78)}
+.wrapped-year-label select{min-height:38px;border:1px solid rgba(255,255,255,.3);border-radius:10px;padding:6px 10px;background:rgba(255,255,255,.12);color:#fff}
+.wrapped-year-label option{color:#17152f}
+.wrapped-eyebrow{position:relative;z-index:1;margin:38px 0 10px;color:#d9c7ff}
+.wrapped-hero h2{position:relative;z-index:1;margin:0;font-size:clamp(48px,9vw,92px);line-height:.92;letter-spacing:-.065em;font-weight:850}
+.wrapped-hero h2 span{color:#e5d5ff}
+.wrapped-hero>p:last-of-type{position:relative;z-index:1;max-width:430px;margin:20px 0 0;color:rgba(255,255,255,.78);font-size:15px;line-height:1.6}
+.wrapped-orbit{position:absolute;z-index:-1;border:1px solid rgba(255,255,255,.14);border-radius:50%;pointer-events:none}
+.wrapped-orbit-one{width:390px;height:390px;right:-90px;top:-130px;box-shadow:0 0 0 34px rgba(255,255,255,.035),0 0 0 68px rgba(255,255,255,.025)}
+.wrapped-orbit-two{width:240px;height:240px;right:80px;bottom:-180px;background:radial-gradient(circle,rgba(226,170,255,.32),transparent 68%)}
+.wrapped-section-heading{margin-bottom:18px}
+.wrapped-section-heading>span{color:var(--color-primary,#7861d8)}
+.wrapped-section-heading h3{margin:8px 0 0;font-size:clamp(20px,3vw,27px);letter-spacing:-.035em}
+.wrapped-section-heading p{margin:8px 0 0;color:var(--color-muted);font-size:13px;line-height:1.5}
+.wrapped-metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.wrapped-metric{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:0;min-height:154px;padding:18px;border:1px solid var(--color-border);border-radius:18px;background:var(--color-surface-raised,var(--color-surface));}
+.wrapped-metric-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:12px;background:var(--color-status-info-bg);color:var(--color-status-info-text)}
+.wrapped-metric-icon svg{width:18px;height:18px}
+.wrapped-metric>strong{font-size:clamp(26px,4vw,36px);line-height:1;letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+.wrapped-metric>span:last-child{font-size:12px;line-height:1.35;color:var(--color-muted)}
+.wrapped-panel{min-width:0;padding:clamp(18px,3vw,28px);border:1px solid var(--color-border);border-radius:20px;background:var(--color-surface-raised,var(--color-surface))}
+.wrapped-month-panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,1.1fr);align-items:end;gap:20px}
+.wrapped-month-panel .wrapped-section-heading{grid-column:1/-1;margin-bottom:0}
+.wrapped-chart{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:end;gap:clamp(4px,1.2vw,12px);height:150px;min-width:0}
+.wrapped-month{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:8px;height:100%;min-width:0}
+.wrapped-bar-track{display:flex;align-items:flex-end;justify-content:center;width:100%;height:118px;border-radius:8px;background:var(--color-background,rgba(120,97,216,.06));overflow:hidden}
+.wrapped-bar-track span{display:block;width:min(100%,26px);min-height:0;border-radius:7px 7px 3px 3px;background:linear-gradient(180deg,#b99aff,#7356d7);transition:height .45s ease}
+.wrapped-month small{font-size:10px;text-transform:uppercase;color:var(--color-muted)}
+.wrapped-chart-total{display:flex;flex-direction:column;align-items:flex-end;gap:4px;padding-bottom:20px}
+.wrapped-chart-total strong{font-size:clamp(32px,5vw,48px);letter-spacing:-.05em}
+.wrapped-chart-total span{font-size:12px;color:var(--color-muted)}
+.wrapped-rank-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.wrapped-team-panel{grid-column:1/-1}
+.wrapped-ranking{display:grid;gap:0;margin:0;padding:0;list-style:none}
+.wrapped-ranking li{display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--color-border)}
+.wrapped-rank{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:var(--color-status-info-bg);color:var(--color-status-info-text);font-size:12px;font-weight:800}
+.wrapped-rank-name{min-width:0;overflow-wrap:anywhere;font-size:14px}
+.wrapped-ranking li strong{font-size:14px;font-variant-numeric:tabular-nums}
+.wrapped-empty{margin:0;color:var(--color-muted);font-size:13px}
+.wrapped-footer{position:relative;overflow:hidden;padding:clamp(28px,5vw,48px);border-radius:22px;background:linear-gradient(125deg,#242047,#503b89);color:#fff}
+.wrapped-footer>span{font-size:10px;letter-spacing:.16em;font-weight:800;color:#d9c7ff}
+.wrapped-footer h3{margin:18px 0 10px;font-size:clamp(32px,6vw,58px);line-height:.98;letter-spacing:-.055em}
+.wrapped-footer p{max-width:420px;margin:0;color:rgba(255,255,255,.75);line-height:1.6;font-size:14px}
+@media(max-width:980px){.wrapped-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:680px){
+ .wrapped-page{gap:16px}
+ .wrapped-hero{min-height:300px;padding:22px;border-radius:20px}
+ .wrapped-hero-top{align-items:flex-start;flex-wrap:wrap}
+ .wrapped-eyebrow{margin-top:42px}
+ .wrapped-hero h2{font-size:clamp(52px,16vw,76px)}
+ .wrapped-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .wrapped-metric{min-height:132px;padding:14px;border-radius:15px}
+ .wrapped-month-panel{grid-template-columns:minmax(0,1fr)}
+ .wrapped-chart{height:130px;gap:4px}
+ .wrapped-bar-track{height:98px}
+ .wrapped-chart-total{align-items:flex-start;padding:0}
+ .wrapped-rank-grid{grid-template-columns:minmax(0,1fr)}
+ .wrapped-team-panel{grid-column:auto}
+ .wrapped-panel{border-radius:16px;padding:18px}
+}
+@media(prefers-reduced-motion:reduce){.wrapped-bar-track span{transition:none}}
+html[data-theme="dark"] .wrapped-panel,html.theme-dark .wrapped-panel,html[data-theme="dark"] .wrapped-metric,html.theme-dark .wrapped-metric{background:var(--color-surface-raised);border-color:var(--color-border)}
