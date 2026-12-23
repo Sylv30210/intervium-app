@@ -45,13 +45,35 @@ async function statistics(_a,u){const x=await accessClause(u,{start:2});const r=
 async function templates(a,u){if(!["ADMIN","TECHNICIEN"].includes(u.role))return{error:"Accès aux modèles refusé."};const q=queryText(a.query);const r=await pool.query(`SELECT id,nom,description,sections,pdf_config,actif FROM modeles_rapport WHERE entreprise_id=$1 AND (actif=TRUE OR $2='ADMIN') AND ($3::text IS NULL OR nom ILIKE $3) ORDER BY actif DESC,nom LIMIT ${MAX_RESULTS}`,[u.entreprise_id,u.role,q?`%${q}%`:null]);return{modeles:r.rows.map(x=>compact(x))};}
 async function technicians(a,u){if(!["ADMIN","SUPER_DEVELOPPEUR"].includes(u.role))return{error:"Accès à l'équipe refusé."};const q=queryText(a.query);const r=await pool.query(`SELECT id,nom,role,actif FROM utilisateurs WHERE entreprise_id=$1 AND role='TECHNICIEN' AND ($2::text IS NULL OR nom ILIKE $2) ORDER BY nom LIMIT ${MAX_RESULTS}`,[u.entreprise_id,q?`%${q}%`:null]);return{techniciens:r.rows};}
 async function settings(u){const r=await pool.query("SELECT mode,category_permissions FROM ai_user_settings WHERE utilisateur_id=$1 AND entreprise_id=$2",[u.id,u.entreprise_id]);return r.rows[0]||{mode:"ask_each",category_permissions:{clients:true,equipements:true,interventions:true,modeles:true,documents:true,equipe:true,parametres:false}};}
-function summary(name,a){const labels={create_client:"Créer un client",update_client:"Modifier un client",delete_client:"Supprimer un client",create_client_contact:"Ajouter un contact client",update_client_contact:"Modifier un contact client",delete_client_contact:"Supprimer un contact client",create_equipment:"Créer une machine",update_equipment:"Modifier une machine",delete_equipment:"Supprimer une machine",create_report:"Créer un rapport",update_report:"Modifier un rapport",send_report:"Envoyer un rapport",delete_report:"Supprimer un rapport",export_report_pdf:"Exporter un rapport en PDF",create_report_template:"Créer un modèle",update_report_template:"Modifier un modèle",delete_report_template:"Supprimer un modèle",create_commercial_document:"Créer un document commercial",update_commercial_document:"Modifier un document commercial",delete_commercial_document:"Supprimer un document commercial"};let target=a.id?`#${a.id}`:a.nom||a.titre||null;if(name==="send_report")target=`Rapport #${a.id} → ${(Array.isArray(a.recipients)?a.recipients:[]).join(", ")}`;else if(name==="create_client")target=a.nom;else if(name==="create_equipment")target=[a.type,a.marque,a.modele,a.numero_serie,`client #${a.client_id}`].filter(Boolean).join(" · ");else if(name==="create_report")target=`${a.titre} · client #${a.client_id}`;else if(name==="create_report_template")target=a.nom;else if(name==="update_report_template")target=`Modèle #${a.id} · ${a.nom||"modification"}`;return{title:labels[name]||name,target};}
+async function summary(name,a,user){
+ const labels={create_client:"Créer un client",update_client:"Modifier un client",delete_client:"Supprimer un client",create_client_contact:"Ajouter un contact client",update_client_contact:"Modifier un contact client",delete_client_contact:"Supprimer un contact client",create_equipment:"Créer une machine",update_equipment:"Modifier une machine",delete_equipment:"Supprimer une machine",create_report:"Créer un rapport",update_report:"Modifier un rapport",send_report:"Envoyer un rapport",delete_report:"Supprimer un rapport",export_report_pdf:"Exporter un rapport en PDF",create_report_template:"Créer un modèle",update_report_template:"Modifier un modèle",delete_report_template:"Supprimer un modèle",create_commercial_document:"Créer un document commercial",update_commercial_document:"Modifier un document commercial",delete_commercial_document:"Supprimer un document commercial"};
+ let target=a.id?`#${a.id}`:a.nom||a.titre||null;
+ if(name==="send_report")target=`Rapport #${a.id} → ${(Array.isArray(a.recipients)?a.recipients:[]).join(", ")}`;
+ else if(name==="create_client")target=a.nom;
+ else if(name==="create_equipment")target=[a.type,a.marque,a.modele,a.numero_serie,`client #${a.client_id}`].filter(Boolean).join(" · ");
+ else if(name==="create_report")target=`${a.titre} · client #${a.client_id}`;
+ else if(name==="create_report_template")target=a.nom;
+ else if(name==="update_report_template")target=`Modèle #${a.id} · ${a.nom||"modification"}`;
+ else if(name==="create_client_contact")target=`${a.nom} · client #${a.client_id}`;
+ else if(name==="update_client_contact")target=`Contact #${a.contact_id} · client #${a.client_id}`;
+ else if(name.startsWith("update_"))target=`#${a.id||a.contact_id} · champs : ${Object.keys(a).filter(k=>!["id","client_id","contact_id"].includes(k)).join(", ")}`;
+ const lookups={
+  delete_client:["SELECT nom AS label FROM clients WHERE id=$1 AND entreprise_id=$2",[a.id,user.entreprise_id]],
+  delete_equipment:["SELECT CONCAT_WS(' · ',type,marque,modele,numero_serie) AS label FROM equipements WHERE id=$1 AND entreprise_id=$2",[a.id,user.entreprise_id]],
+  delete_report:["SELECT CONCAT_WS(' · ',numero_rapport,titre) AS label FROM interventions WHERE id=$1 AND entreprise_id=$2",[a.id,user.entreprise_id]],
+  delete_report_template:["SELECT nom AS label FROM modeles_rapport WHERE id=$1 AND entreprise_id=$2",[a.id,user.entreprise_id]],
+  delete_commercial_document:["SELECT CONCAT_WS(' · ',type,numero) AS label FROM documents_commerciaux WHERE id=$1 AND entreprise_id=$2",[a.id,user.entreprise_id]],
+  delete_client_contact:["SELECT nom AS label FROM contacts_clients WHERE id=$1 AND client_id=$2 AND entreprise_id=$3",[a.contact_id,a.client_id,user.entreprise_id]],
+ };
+ if(lookups[name]){const [sql,values]=lookups[name];const result=await pool.query(sql,values);if(result.rows[0]?.label)target=result.rows[0].label;}
+ return{title:labels[name]||name,target};
+}
 async function execute(name,args,ctx){const action=ACTIONS[name];const path=action.path(args);if(path.includes("/null"))throw new Error("Identifiant invalide.");const body=action.method==="DELETE"||action.method==="HEAD"?undefined:Object.fromEntries(Object.entries(args).filter(([key])=>key!=="id"));const r=await callInterviumApi({user:ctx.user,baseUrl:ctx.baseUrl,origin:ctx.origin,method:action.method,path,body});return{http_status:r.status,result:compact(r.data??{success:true})};}
 async function handleAction(name,args,ctx){
  const action=ACTIONS[name],s=await settings(ctx.user);
  if(s.mode==="deny_all")return{error:"Mode « Tout refuser » : aucune modification n'a été effectuée."};
  if(s.category_permissions?.[action.category]!==true)return{error:`La catégorie « ${action.category} » est désactivée dans les permissions IA.`};
- const info=summary(name,args),callId=ctx.toolCallId||null;
+ const info=await summary(name,args,ctx.user),callId=ctx.toolCallId||null;
  let row;
  const inserted=await pool.query(`INSERT INTO ai_actions(entreprise_id,utilisateur_id,conversation_id,tool_name,category,action_type,request,tool_call_id) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8) ON CONFLICT(entreprise_id,utilisateur_id,tool_call_id) WHERE tool_call_id IS NOT NULL DO NOTHING RETURNING id,status`,[ctx.user.entreprise_id,ctx.user.id,ctx.conversationId||null,name,action.category,action.type,JSON.stringify({args,summary:info}),callId]);
  if(inserted.rowCount)row=inserted.rows[0];
