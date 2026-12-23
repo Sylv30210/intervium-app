@@ -692,7 +692,10 @@ router.post("/:id/email", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res)
         const result = await pool.query(
             `SELECT i.*, e.nom AS entreprise_nom, e.logo_url AS entreprise_logo_url,
                     e.report_settings AS entreprise_report_settings,
-                    c.nom AS client_nom, c.adresse AS client_adresse, c.report_emails,
+                    c.nom AS client_nom, c.adresse AS client_adresse, c.email AS client_email, c.report_emails,
+                    COALESCE((SELECT JSON_AGG(cc.email ORDER BY cc.nom) FROM contacts_clients cc
+                              WHERE cc.client_id = c.id AND cc.entreprise_id = c.entreprise_id
+                                AND cc.destinataire_rapport = TRUE AND cc.email IS NOT NULL), '[]'::json) AS contact_report_emails,
                     u.nom AS technicien_nom,
                     u.signature_url AS technicien_signature_url,
                     COALESCE(m.nom, i.modele_rapport_snapshot->>'nom') AS modele_rapport_nom,
@@ -709,7 +712,12 @@ router.post("/:id/email", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res)
         );
         const intervention = result.rows[0];
         if (!intervention) return res.status(404).json({ error: "Rapport introuvable." });
-        const allowedEmails = new Set([...(intervention.report_emails || []), ...(Array.isArray(req.body.free_recipients) ? req.body.free_recipients : [])].map((email) => String(email).trim().toLowerCase()));
+        const allowedEmails = new Set([
+            ...(intervention.report_emails || []),
+            ...(intervention.contact_report_emails || []),
+            intervention.client_email,
+            ...(Array.isArray(req.body.free_recipients) ? req.body.free_recipients : []),
+        ].filter(Boolean).map((email) => String(email).trim().toLowerCase()));
         if (recipients.some((email) => !allowedEmails.has(email))) return res.status(400).json({ error: "Un destinataire n’est ni enregistré ni confirmé comme adresse libre." });
         const [equipmentResult, photoResult] = await Promise.all([
             pool.query("SELECT type, marque, modele, numero_serie, annee_installation FROM equipements WHERE id = $1 AND client_id = $2 AND entreprise_id = $3", [intervention.equipement_id, intervention.client_id, req.user.entreprise_id]),
