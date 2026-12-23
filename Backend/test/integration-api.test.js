@@ -51,7 +51,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         [secondCompany.rows[0].id, hash]
     );
     const agent = request.agent(app);
-    await agent.post("/api/auth/login").send({ email: "admin-a@example.test", password }).expect(200);
+    await agent.post("/api/auth/login").send({ email: "admin-a@example.test", password, totp_code: adminTotpCode }).expect(200);
     const today = await pool.query("SELECT CURRENT_DATE::TEXT AS date");
     const reportYear = today.rows[0].date.slice(0, 4);
     await pool.query(
