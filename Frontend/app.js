@@ -861,7 +861,7 @@ function renderWrapped() {
     const monthly = Array.from({ length: 12 }, (_, index) => ({ month: index + 1, count: Number(data.monthly?.find((item) => Number(item.month) === index + 1)?.count || 0) }));
     const maxMonthly = Math.max(1, ...monthly.map((item) => item.count));
     const monthNames = new Intl.DateTimeFormat("fr-FR", { month: "short" });
-    const monthBars = monthly.map((item) => `<div class="wrapped-month"><div class="wrapped-bar-track"><span style="height:${Math.max(item.count ? 8 : 0, item.count / maxMonthly * 100)}%" title="${item.count} rapport(s)"></span></div><small>${monthNames.format(new Date(wrappedYear, item.month - 1, 1)).replace(".", "")}</small></div>`).join("");
+    const monthBars = monthly.map((item) => { const bucket = item.count ? Math.max(1, Math.min(10, Math.ceil(item.count / maxMonthly * 10))) : 0; return `<div class="wrapped-month"><div class="wrapped-bar-track"><span class="wrapped-bar wrapped-bar-${bucket}" title="${item.count} rapport(s)"></span></div><small>${monthNames.format(new Date(wrappedYear, item.month - 1, 1)).replace(".", "")}</small></div>`; }).join("");
     const metric = (value, label, iconName) => `<article class="wrapped-metric"><span class="wrapped-metric-icon">${icon(iconName)}</span><strong>${Number(value || 0).toLocaleString("fr-FR")}</strong><span>${label}</span></article>`;
     return `<section class="wrapped-page">
       <div class="wrapped-hero"><div class="wrapped-hero-top"><span class="wrapped-kicker">INTERVIUM · RÉTROSPECTIVE</span><label class="wrapped-year-label" for="wrapped-year">Année <select id="wrapped-year">${yearOptions}</select></label></div>
