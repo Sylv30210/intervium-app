@@ -47,6 +47,7 @@ function uploadToCloudinary(buffer, folder, format) {
                 folder: `intervium/${folder}`,
                 public_id: uniqueId(),
                 format,
+                type: "authenticated",
                 overwrite: false,
             },
             (error, result) => {
@@ -80,15 +81,22 @@ async function persistImage(buffer, folder, extension) {
     return `${UPLOADS_PUBLIC_PATH}/${folder}/${filename}`;
 }
 
-function cloudinaryPublicId(publicUrl) {
+function cloudinaryAssetReference(publicUrl) {
     try {
         const url = new URL(publicUrl);
         if (url.hostname !== "res.cloudinary.com") return null;
         const match = url.pathname.match(
-            /^\/[^/]+\/image\/upload\/(?:v\d+\/)?(.+)$/
+            /^\/[^/]+\/image\/(upload|private|authenticated)\/(?:v\d+\/)?(.+)$/
         );
         if (!match) return null;
-        return decodeURIComponent(match[1]).replace(/\.[a-zA-Z0-9]+$/, "");
+        const assetPath = decodeURIComponent(match[2]);
+        const extension = path.extname(assetPath).slice(1).toLowerCase();
+        if (!extension) return null;
+        return {
+            publicId: assetPath.slice(0, -(extension.length + 1)),
+            format: extension,
+            type: match[1],
+        };
     } catch {
         return null;
     }
@@ -98,10 +106,11 @@ export async function removeStoredUpload(publicUrl) {
     if (!publicUrl) return false;
 
     if (STORAGE_DRIVER === "cloudinary") {
-        const publicId = cloudinaryPublicId(publicUrl);
-        if (!publicId) return false;
-        const result = await cloudinary.uploader.destroy(publicId, {
+        const asset = cloudinaryAssetReference(publicUrl);
+        if (!asset) return false;
+        const result = await cloudinary.uploader.destroy(asset.publicId, {
             resource_type: "image",
+            type: asset.type,
             invalidate: true,
         });
         return ["ok", "not found"].includes(result?.result);
@@ -131,8 +140,16 @@ export async function readStoredImage(publicUrl) {
     if (!publicUrl) throw new TypeError("Image stockée introuvable.");
 
     if (STORAGE_DRIVER === "cloudinary") {
-        if (!cloudinaryPublicId(publicUrl)) throw new TypeError("Adresse d’image stockée invalide.");
-        const response = await fetch(publicUrl, { signal: AbortSignal.timeout(10000) });
+        const asset = cloudinaryAssetReference(publicUrl);
+        if (!asset) throw new TypeError("Adresse d’image stockée invalide.");
+        const deliveryUrl = asset.type === "upload"
+            ? publicUrl
+            : cloudinary.utils.private_download_url(asset.publicId, asset.format, {
+                resource_type: "image",
+                type: asset.type,
+                expires_at: Math.floor(Date.now() / 1000) + 120,
+            });
+        const response = await fetch(deliveryUrl, { signal: AbortSignal.timeout(10000) });
         if (!response.ok) throw new Error(`Le stockage distant a répondu ${response.status}.`);
         const contentType = String(response.headers.get("content-type") || "").split(";", 1)[0].toLowerCase();
         if (!ALLOWED_STORED_IMAGE_TYPES.has(contentType)) throw new TypeError("Le média stocké n’est pas une image prise en charge.");
