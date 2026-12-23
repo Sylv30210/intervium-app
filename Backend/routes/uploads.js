@@ -101,7 +101,20 @@ async function sendStoredImage(res, publicUrl) {
 
 const readableInterventionMediaCondition = `(
     $3 IN ('ADMIN', 'SUPER_DEVELOPPEUR')
-    OR ($3 = 'TECHNICIEN')
+    OR (
+        $3 = 'TECHNICIEN'
+        AND EXISTS (
+            SELECT 1
+            FROM utilisateurs technician
+            WHERE technician.id = $4
+              AND technician.entreprise_id = i.entreprise_id
+              AND technician.role = 'TECHNICIEN'
+              AND (
+                  technician.permissions->>'view_all_reports' IS DISTINCT FROM 'false'
+                  OR i.technicien_id = technician.id
+              )
+        )
+    )
     OR ($3 = 'CLIENT' AND c.utilisateur_id = $4)
 )`;
 
