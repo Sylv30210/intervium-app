@@ -311,6 +311,68 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(expiredConfirmation.status, 410);
         const expiredStatus = await pool.query("SELECT status FROM ai_actions WHERE id=$1", [staleAction.action_id]);
         assert.equal(expiredStatus.rows[0].status, "EXPIRED");
+
+        const technician = await pool.query(
+            `INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version,permissions)
+             VALUES($1,'Technicien IA','ai-tech@example.test',$2,'TECHNICIEN','2026-07-17',$3::jsonb) RETURNING id`,
+            [firstCompany.rows[0].id, hash, JSON.stringify({ view_all_reports: false, create_clients: false, create_reports: false })]
+        );
+        const technicianAgent = request.agent(app);
+        await technicianAgent.post("/api/auth/login").send({ email: "ai-tech@example.test", password }).expect(200);
+        const technicianSession = await pool.query(
+            `SELECT u.id,u.entreprise_id,u.role,u.nom,u.session_version,s.id AS session_id
+             FROM utilisateurs u JOIN user_sessions s ON s.utilisateur_id=u.id AND s.entreprise_id=u.entreprise_id
+             WHERE u.id=$1 AND s.revoked_at IS NULL AND s.expires_at>NOW()
+             ORDER BY s.expires_at DESC LIMIT 1`,
+            [technician.rows[0].id]
+        );
+        const technicianContext = { ...aiContext, user: { ...technicianSession.rows[0], home_entreprise_id: technicianSession.rows[0].entreprise_id }, toolCallId: "integration-ai-tech-read" };
+        await technicianAgent.put("/api/ai/settings").send({
+            mode: "allow_all",
+            category_permissions: { clients: true, equipements: true, interventions: true, modeles: true, documents: true, equipe: true, parametres: true },
+        }).expect(200);
+        const technicianListDenied = await runAiTool("search_technicians", { query: "Technicien" }, technicianContext);
+        assert.match(technicianListDenied.error, /réservé aux administrateurs/);
+        const technicianCreateDenied = await runAiTool("create_client", { nom: "Client interdit au technicien" }, {
+            ...technicianContext, toolCallId: "integration-ai-tech-create-client",
+        });
+        assert.equal(technicianCreateDenied.action_completed, false);
+        assert.match(technicianCreateDenied.error, /autorisation de créer des clients/);
+
+        const clientUser = await pool.query(
+            `INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version)
+             VALUES($1,'Compte client IA','ai-client@example.test',$2,'CLIENT','2026-07-17') RETURNING id`,
+            [firstCompany.rows[0].id, hash]
+        );
+        const ownedClient = await pool.query(
+            "INSERT INTO clients(entreprise_id,utilisateur_id,nom,email) VALUES($1,$2,'Client propriétaire IA','owner@example.test') RETURNING id",
+            [firstCompany.rows[0].id, clientUser.rows[0].id]
+        );
+        const clientAgent = request.agent(app);
+        await clientAgent.post("/api/auth/login").send({ email: "ai-client@example.test", password }).expect(200);
+        const clientSession = await pool.query(
+            `SELECT u.id,u.entreprise_id,u.role,u.nom,u.session_version,s.id AS session_id
+             FROM utilisateurs u JOIN user_sessions s ON s.utilisateur_id=u.id AND s.entreprise_id=u.entreprise_id
+             WHERE u.id=$1 AND s.revoked_at IS NULL AND s.expires_at>NOW()
+             ORDER BY s.expires_at DESC LIMIT 1`,
+            [clientUser.rows[0].id]
+        );
+        const clientContext = { ...aiContext, user: { ...clientSession.rows[0], home_entreprise_id: clientSession.rows[0].entreprise_id }, toolCallId: "integration-ai-client-own-read" };
+        await clientAgent.put("/api/ai/settings").send({
+            mode: "allow_all",
+            category_permissions: { clients: true, equipements: true, interventions: true, modeles: true, documents: true, equipe: true, parametres: true },
+        }).expect(200);
+        const ownClientRead = await runAiTool("get_client", { id: Number(ownedClient.rows[0].id) }, clientContext);
+        assert.equal(Number(ownClientRead.client.id), Number(ownedClient.rows[0].id));
+        const foreignClientRead = await runAiTool("get_client", { id: automaticClientId }, {
+            ...clientContext, toolCallId: "integration-ai-client-foreign-read",
+        });
+        assert.match(foreignClientRead.error, /inaccessible/);
+        const clientCreateDenied = await runAiTool("create_client", { nom: "Création interdite au client" }, {
+            ...clientContext, toolCallId: "integration-ai-client-create",
+        });
+        assert.equal(clientCreateDenied.action_completed, false);
+        assert.match(clientCreateDenied.error, /Droits insuffisants/);
     } finally {
         await new Promise((resolve) => internalServer.close(resolve));
     }
