@@ -57,6 +57,12 @@ function decodeSession(req) {
         ? null
         : Number(payload.impersonated_company_id);
     const sessionVersion = payload.session_version == null ? 0 : Number(payload.session_version);
+    const sessionId = payload.session_id == null ? null : String(payload.session_id);
+    if (sessionId !== null && !/^[0-9a-f-]{36}$/i.test(sessionId)) {
+        const error = new Error("Identifiant de session invalide.");
+        error.status = 401;
+        throw error;
+    }
 
     if (
         !Number.isSafeInteger(id) ||
@@ -79,6 +85,7 @@ function decodeSession(req) {
         support_expires_at: typeof payload.support_expires_at === "number" ? payload.support_expires_at : null,
         support_write_until: typeof payload.support_write_until === "number" ? payload.support_write_until : null,
         session_version: sessionVersion,
+        session_id: sessionId,
         role: payload.role,
         nom: payload.nom,
     };
@@ -111,6 +118,18 @@ export async function verifyToken(req, res, next) {
         if (Number(activeUser.session_version ?? 0) !== sessionUser.session_version) {
             return res.status(401).json({ error: "Session révoquée. Veuillez vous reconnecter." });
         }
+        if (sessionUser.session_id) {
+            const activeSession = await pool.query(
+                `SELECT id FROM user_sessions
+                 WHERE id = $1 AND utilisateur_id = $2 AND entreprise_id = $3
+                   AND revoked_at IS NULL AND expires_at > NOW()`,
+                [sessionUser.session_id, sessionUser.id, sessionUser.entreprise_id]
+            );
+            if (!activeSession.rowCount) {
+                return res.status(401).json({ error: "Cette session a été révoquée. Veuillez vous reconnecter." });
+            }
+            await pool.query("UPDATE user_sessions SET last_seen_at = NOW() WHERE id = $1", [sessionUser.session_id]);
+        }
 
         const now = Math.floor(Date.now() / 1000);
         const supportActive = activeUser.role === "SUPER_DEVELOPPEUR"
@@ -126,6 +145,7 @@ export async function verifyToken(req, res, next) {
             role: activeUser.role,
             nom: activeUser.nom,
             session_version: Number(activeUser.session_version ?? 0),
+            session_id: sessionUser.session_id,
             consent_required: activeUser.conditions_version !== CURRENT_TERMS_VERSION,
         };
         if (req.user.consent_required
