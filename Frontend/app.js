@@ -1806,7 +1806,7 @@ async function saveCompanyReportSettings(event) {
     const button = form.querySelector('button[type="submit"]');
     await withBusy(button, async () => {
         try {
-            const logoFile = document.getElementById("company-logo-file")?.files[0];
+            const logoFile = form.querySelector("#company-logo-file")?.files[0];
             if (logoFile) {
                 if (!["image/png", "image/jpeg", "image/webp"].includes(logoFile.type)) {
                     throw new Error("Format refusé. Utilisez une image PNG, JPEG ou WebP.");
