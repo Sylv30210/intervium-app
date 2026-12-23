@@ -7,6 +7,7 @@ export async function callInterviumApi({ user, baseUrl, origin, method = "GET", 
     if (!ALLOWED_METHODS.has(method) || typeof path !== "string" || !path.startsWith("/api/")) {
         throw new Error("AI_INTERNAL_ROUTE_NOT_ALLOWED");
     }
+    if (method !== "GET" && user?.impersonated_company_id) throw new Error("AI_SUPPORT_SESSION_READ_ONLY");
     if (!process.env.JWT_SECRET || !user?.session_id) {
         throw new Error("AI_INTERNAL_SESSION_UNAVAILABLE");
     }
