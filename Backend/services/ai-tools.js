@@ -49,7 +49,7 @@ async function settings(u){const r=await pool.query("SELECT mode,category_permis
 async function summary(name,a,user){
  const labels={create_client:"Créer un client",update_client:"Modifier un client",delete_client:"Supprimer un client",create_client_contact:"Ajouter un contact client",update_client_contact:"Modifier un contact client",delete_client_contact:"Supprimer un contact client",create_equipment:"Créer une machine",update_equipment:"Modifier une machine",delete_equipment:"Supprimer une machine",create_report:"Créer un rapport",update_report:"Modifier un rapport",send_report:"Envoyer un rapport",delete_report:"Supprimer un rapport",export_report_pdf:"Exporter un rapport en PDF",create_report_template:"Créer un modèle",update_report_template:"Modifier un modèle",delete_report_template:"Supprimer un modèle",create_commercial_document:"Créer un document commercial",update_commercial_document:"Modifier un document commercial",delete_commercial_document:"Supprimer un document commercial"};
  let target=a.id?`#${a.id}`:a.nom||a.titre||null;
- if(name==="send_report")target=`Rapport #${a.id} → ${(Array.isArray(a.recipients)?a.recipients:[]).join(", ")}`;
+ if(name==="send_report"){const recipients=[...(Array.isArray(a.recipients)?a.recipients:[]),...(Array.isArray(a.free_recipients)?a.free_recipients:[])];target=`Rapport #${a.id} → ${[...new Set(recipients)].join(", ")}`;}
  else if(name==="create_client")target=a.nom;
  else if(name==="create_equipment")target=[a.type,a.marque,a.modele,a.numero_serie,`client #${a.client_id}`].filter(Boolean).join(" · ");
  else if(name==="create_report")target=`${a.titre} · client #${a.client_id}`;
