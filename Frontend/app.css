@@ -645,3 +645,16 @@ html[data-theme="dark"] .badge.off,html.theme-dark .badge.off{background:var(--c
 
 /* Team action disclosure meets touch target size */
 .team-actions-menu>summary{min-height:44px}
+
+
+/* Mobile touch targets: consistent 44px minimum */
+@media(max-width:768px){
+  .mobile-settings,.mobile-logout,.media-delete,.file-upload-clear{
+    width:44px;min-width:44px;height:44px;min-height:44px
+  }
+  .settings-sidebar button,.team-actions-menu>summary,
+  .template-field-actions button,.report-table .danger,.report-table.mode-compact .danger,
+  .dashboard-view-all,.dashboard-empty button,.dashboard-actions button,.dashboard-secondary-action{
+    min-height:44px
+  }
+}
