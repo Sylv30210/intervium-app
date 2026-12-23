@@ -86,7 +86,7 @@ function cloudinaryAssetReference(publicUrl) {
         const url = new URL(publicUrl);
         if (url.hostname !== "res.cloudinary.com") return null;
         const match = url.pathname.match(
-            /^\/[^/]+\/image\/(upload|private|authenticated)\/(?:v\d+\/)?(.+)$/
+            /^\/[^/]+\/image\/(upload|private|authenticated)\/(?:s--[^/]+--\/)?(?:v\\d+\/)?(.+)$/
         );
         if (!match) return null;
         const assetPath = decodeURIComponent(match[2]);
