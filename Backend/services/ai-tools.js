@@ -92,12 +92,16 @@ async function handleAction(name,args,ctx){
  catch(e){await pool.query("UPDATE ai_actions SET status='FAILED',error_message=$1,completed_at=NOW() WHERE id=$2",[String(e.message).slice(0,500),row.id]);return{action_completed:false,action_id:row.id,error:e.message};}
 }
 export async function confirmAiAction(id,ctx){
- const s=await settings(ctx.user);
- const allowed=await pool.query("SELECT category FROM ai_actions WHERE id=$1 AND entreprise_id=$2 AND utilisateur_id=$3 AND status='PENDING'",[id,ctx.user.entreprise_id,ctx.user.id]);
+ const allowed=await pool.query("SELECT category,created_at < NOW() - INTERVAL '15 minutes' AS expired FROM ai_actions WHERE id=$1 AND entreprise_id=$2 AND utilisateur_id=$3 AND status='PENDING'",[id,ctx.user.entreprise_id,ctx.user.id]);
  if(!allowed.rowCount)return{status:404,error:"Action en attente introuvable."};
+ if(allowed.rows[0].expired){
+  await pool.query("UPDATE ai_actions SET status='EXPIRED',completed_at=NOW() WHERE id=$1 AND entreprise_id=$2 AND utilisateur_id=$3 AND status='PENDING' AND created_at < NOW() - INTERVAL '15 minutes'",[id,ctx.user.entreprise_id,ctx.user.id]);
+  return{status:410,error:"Cette confirmation a expiré après 15 minutes. Demandez à l'IA de préparer une nouvelle action."};
+ }
+ const s=await settings(ctx.user);
  if(s.mode==="deny_all"||s.category_permissions?.[allowed.rows[0].category]!==true)return{status:403,error:"Les permissions IA actuelles ne permettent plus cette action."};
- const claim=await pool.query("UPDATE ai_actions SET status='EXECUTING',confirmed_at=NOW() WHERE id=$1 AND entreprise_id=$2 AND utilisateur_id=$3 AND status='PENDING' RETURNING tool_name,request",[id,ctx.user.entreprise_id,ctx.user.id]);
- if(!claim.rowCount)return{status:409,error:"Cette action a déjà été prise en charge."};
+ const claim=await pool.query("UPDATE ai_actions SET status='EXECUTING',confirmed_at=NOW() WHERE id=$1 AND entreprise_id=$2 AND utilisateur_id=$3 AND status='PENDING' AND created_at >= NOW() - INTERVAL '15 minutes' RETURNING tool_name,request",[id,ctx.user.entreprise_id,ctx.user.id]);
+ if(!claim.rowCount)return{status:409,error:"Cette action a déjà été prise en charge ou sa confirmation a expiré."};
  const {tool_name,request}=claim.rows[0],args=request?.args;
  if(!args||typeof args!=="object"){await pool.query("UPDATE ai_actions SET status='FAILED',error_message='Demande invalide',completed_at=NOW() WHERE id=$1",[id]);return{status:400,error:"Demande d'action invalide."};}
  try{const result=await execute(tool_name,args,ctx);await pool.query("UPDATE ai_actions SET status='EXECUTED',result=$1::jsonb,completed_at=NOW() WHERE id=$2",[JSON.stringify(result),id]);return{status:200,action:{id,status:"EXECUTED",result}};}
