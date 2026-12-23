@@ -1,7 +1,7 @@
 import jwt from "jsonwebtoken";
 
 const INTERNAL_TIMEOUT_MS = 15_000;
-const ALLOWED_METHODS = new Set(["GET", "POST", "PUT", "DELETE"]);
+const ALLOWED_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "DELETE"]);
 
 export async function callInterviumApi({ user, baseUrl, origin, method = "GET", path, body }) {
     if (!ALLOWED_METHODS.has(method) || typeof path !== "string" || !path.startsWith("/api/")) {
@@ -42,6 +42,9 @@ export async function callInterviumApi({ user, baseUrl, origin, method = "GET", 
             redirect: "error",
         });
         const type = response.headers.get("content-type") || "";
+        if (type.includes("application/pdf") && response.ok) {
+            return { status: response.status, data: { download_path: path, filename: response.headers.get("content-disposition")?.match(/filename="?([^";]+)"?/i)?.[1] || null } };
+        }
         if (!type.includes("application/json")) {
             if (!response.ok) throw new Error(`AI_INTERNAL_API_${response.status}`);
             throw new Error("AI_INTERNAL_UNEXPECTED_RESPONSE");
