@@ -117,6 +117,13 @@ function encodeBase32(buffer) {
     return output;
 }
 
+async function revokeUserSessions(userId) {
+    await pool.query(
+        "UPDATE user_sessions SET revoked_at = NOW() WHERE utilisateur_id = $1 AND revoked_at IS NULL",
+        [userId]
+    );
+}
+
 function setupTokenHash(token) {
     return crypto.createHash("sha256").update(token).digest("hex");
 }
@@ -442,6 +449,7 @@ router.put("/password", verifyToken, authRateLimit, async (req, res) => {
             "UPDATE utilisateurs SET password = $1, session_version = session_version + 1, doit_changer_mot_de_passe = FALSE, updated_at = NOW() WHERE id = $2 AND (entreprise_id = $3 OR role = 'SUPER_DEVELOPPEUR')",
             [hashedPassword, req.user.id, req.user.home_entreprise_id]
         );
+        await revokeUserSessions(req.user.id);
         await logActivity({ user: req.user, action: "UPDATE", resourceType: "utilisateur", resourceId: req.user.id, summary: "Mot de passe modifié." });
         const { maxAge: _maxAge, ...clearOptions } = sessionCookieOptions();
         res.clearCookie(COOKIE_NAME, clearOptions);
@@ -745,6 +753,7 @@ router.patch("/users/:id/status", verifyToken, requireRole(["ADMIN"]), async (re
         if (result.rowCount === 0) {
             return res.status(404).json({ error: "Technicien introuvable." });
         }
+        await revokeUserSessions(id);
         return res.json({ user: result.rows[0] });
     } catch (error) {
         console.error("Échec du changement de statut du technicien", error);
@@ -790,6 +799,7 @@ router.patch("/users/:id", verifyToken, requireRole(["ADMIN"]), async (req, res)
             values
         );
         if (!result.rowCount) return res.status(404).json({ error: "Technicien introuvable." });
+        if (password) await revokeUserSessions(id);
         await logActivity({ user: req.user, action: "UPDATE", resourceType: "utilisateur", resourceId: id, summary: `Compte technicien « ${result.rows[0].nom} » modifié.` });
         return res.json({ user: result.rows[0] });
     } catch (error) {
@@ -810,6 +820,7 @@ router.patch("/users/:id/email", verifyToken, requireRole(["ADMIN"]), async (req
             [email, id, req.user.entreprise_id]
         );
         if (!result.rowCount) return res.status(404).json({ error: "Technicien introuvable." });
+        await revokeUserSessions(id);
         await logActivity({ user: req.user, action: "UPDATE", resourceType: "utilisateur", resourceId: id, summary: `Adresse de connexion de « ${result.rows[0].nom} » modifiée.` });
         return res.json({ user: result.rows[0] });
     } catch (error) {
