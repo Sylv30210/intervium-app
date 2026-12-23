@@ -10,7 +10,8 @@
     "test": "node --test",
     "start": "node server.js",
     "start:server": "node server.js",
-    "dev": "nodemon server.js"
+    "dev": "nodemon server.js",
+    "migrate:cloudinary-private": "node scripts/migrate-cloudinary-authenticated.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1087.0",
