@@ -22,6 +22,7 @@ jobs:
       BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
       AWS_REGION: ${{ vars.BACKUP_AWS_REGION }}
       S3_BACKUP_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+      AWS_ROLE_ARN: ${{ secrets.BACKUP_AWS_ROLE_ARN }}
       BACKUP_OUTPUT_DIR: ${{ runner.temp }}/intervium-backups
     steps:
       - name: Checkout
@@ -34,10 +35,15 @@ jobs:
           cache: npm
           cache-dependency-path: Backend/package-lock.json
 
-      - name: Install PostgreSQL client
+      - name: Install PostgreSQL 18 client
         run: |
           sudo apt-get update
-          sudo apt-get install --yes postgresql-client
+          sudo apt-get install --yes ca-certificates curl gnupg
+          sudo install -d /usr/share/postgresql-common/pgdg
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor --yes -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client-18
 
       - name: Install backend dependencies
         working-directory: Backend
@@ -60,12 +66,12 @@ jobs:
         run: |
           test -n "$AWS_REGION"
           test -n "$S3_BACKUP_BUCKET"
-          test -n "${{ secrets.BACKUP_AWS_ROLE_ARN }}"
+          test -n "$AWS_ROLE_ARN"
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.BACKUP_AWS_ROLE_ARN }}
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
           aws-region: ${{ vars.BACKUP_AWS_REGION }}
 
       - name: Upload encrypted backup to S3
