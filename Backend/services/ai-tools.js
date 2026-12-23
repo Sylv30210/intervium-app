@@ -103,7 +103,29 @@ export async function confirmAiAction(id,ctx){
  try{const result=await execute(tool_name,args,ctx);await pool.query("UPDATE ai_actions SET status='EXECUTED',result=$1::jsonb,completed_at=NOW() WHERE id=$2",[JSON.stringify(result),id]);return{status:200,action:{id,status:"EXECUTED",result}};}
  catch(e){await pool.query("UPDATE ai_actions SET status='FAILED',error_message=$1,completed_at=NOW() WHERE id=$2",[String(e.message).slice(0,500),id]);return{status:e.status||500,error:e.message,action:{id,status:"FAILED"}};}
 }
-export async function runAiTool(name,args,ctx){if(!args||typeof args!=="object"||Array.isArray(args))return{error:"Paramètres invalides."};if(ACTIONS[name])return handleAction(name,args,ctx);const h={get_intervention:getIntervention,search_interventions:searchInterventions,get_client:getClient,search_clients:searchClients,get_equipement:getEquipement,search_equipements:searchEquipements,get_equipment_history:getEquipmentHistory,clients_without_recent_interventions:clientsWithoutRecentInterventions,get_upcoming_interventions:upcoming,get_intervention_statistics:statistics,search_report_templates:templates,search_technicians:technicians,get_notifications:getNotifications,get_email_connections:getEmailConnections,get_company_settings:getCompanySettings,get_system_status:getSystemStatus,global_search:globalSearch,get_activity_history:getActivity,search_commercial_documents:searchCommercialDocuments}[name];const contextTools=new Set(["get_equipment_history","get_notifications","get_email_connections","get_company_settings","get_system_status","global_search","get_activity_history"]);return h?h(args,contextTools.has(name)?ctx:ctx.user):{error:"Outil inconnu."};}
+const TOOL_CATEGORIES={
+ get_intervention:"interventions",search_interventions:"interventions",get_upcoming_interventions:"interventions",get_intervention_statistics:"interventions",
+ get_client:"clients",search_clients:"clients",
+ get_equipement:"equipements",search_equipements:"equipements",get_equipment_history:"equipements",
+ clients_without_recent_interventions:["clients","interventions"],
+ search_report_templates:"modeles",search_technicians:"equipe",get_notifications:"equipe",
+ get_email_connections:"documents",get_company_settings:"parametres",get_system_status:"parametres",
+ global_search:["clients","equipements","interventions"],get_activity_history:"equipe",search_commercial_documents:"documents"
+};
+export async function runAiTool(name,args,ctx){
+ if(!args||typeof args!=="object"||Array.isArray(args))return{error:"Paramètres invalides."};
+ const action=ACTIONS[name],handlerCategory=action?.category||TOOL_CATEGORIES[name];
+ if(!action&&!handlerCategory)return{error:"Outil inconnu."};
+ const current=await settings(ctx.user);
+ if(current.mode==="deny_all")return{error:"Mode « Tout refuser » : aucune consultation ni modification n'est autorisée."};
+ const requiredCategories=Array.isArray(handlerCategory)?handlerCategory:handlerCategory?[handlerCategory]:[];
+ const denied=requiredCategories.find(category=>current.category_permissions?.[category]!==true);
+ if(denied)return{error:`La catégorie « ${denied} » est désactivée dans les permissions IA.`};
+ if(action)return handleAction(name,args,ctx);
+ const h={get_intervention:getIntervention,search_interventions:searchInterventions,get_client:getClient,search_clients:searchClients,get_equipement:getEquipement,search_equipements:searchEquipements,get_equipment_history:getEquipmentHistory,clients_without_recent_interventions:clientsWithoutRecentInterventions,get_upcoming_interventions:upcoming,get_intervention_statistics:statistics,search_report_templates:templates,search_technicians:technicians,get_notifications:getNotifications,get_email_connections:getEmailConnections,get_company_settings:getCompanySettings,get_system_status:getSystemStatus,global_search:globalSearch,get_activity_history:getActivity,search_commercial_documents:searchCommercialDocuments}[name];
+ const contextTools=new Set(["get_equipment_history","get_notifications","get_email_connections","get_company_settings","get_system_status","global_search","get_activity_history"]);
+ return h(args,contextTools.has(name)?ctx:ctx.user);
+}
 
 const idSchema={type:"object",properties:{id:{type:"integer"}},required:["id"]};
 const querySchema={type:"object",properties:{query:{type:"string"}} ,required:["query"]};
