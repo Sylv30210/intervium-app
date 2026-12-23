@@ -25,6 +25,8 @@ let commercialDocuments = []; // Données historiques conservées, module volont
 let wrappedData = null;
 let wrappedYear = new Date().getFullYear();
 let wrappedLoading = false;
+let wrappedError = null;
+let wrappedRequestId = 0;
 let planningCursor = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let templateDraftSections = [];
 let currentView = "dashboard";
@@ -840,13 +842,24 @@ function bindServerSearch() {
 
 
 async function loadWrapped() {
+    const requestId = ++wrappedRequestId;
+    const requestedYear = wrappedYear;
     wrappedLoading = true;
+    wrappedError = null;
+    wrappedData = null;
     if (currentView === "wrapped" || currentView === "dashboard") renderMain(currentView);
     try {
-        wrappedData = await api(`/interventions/wrapped?year=${wrappedYear}`);
+        const result = await api(`/interventions/wrapped?year=${requestedYear}`);
+        if (requestId === wrappedRequestId) wrappedData = result;
+    } catch (error) {
+        if (requestId === wrappedRequestId) {
+            wrappedError = error?.message || "Impossible de charger le Wrapped. Réessaie dans un instant.";
+        }
     } finally {
-        wrappedLoading = false;
-        if (currentView === "wrapped" || currentView === "dashboard") renderMain(currentView);
+        if (requestId === wrappedRequestId) {
+            wrappedLoading = false;
+            if (currentView === "wrapped" || currentView === "dashboard") renderMain(currentView);
+        }
     }
 }
 
@@ -859,6 +872,7 @@ function renderWrapped() {
     const years = Array.from({ length: 5 }, (_, index) => new Date().getFullYear() - index);
     const yearOptions = years.map((year) => `<option value="${year}" ${year === wrappedYear ? "selected" : ""}>${year}</option>`).join("");
     if (wrappedLoading && !wrappedData) return `<section class="wrapped-page"><div class="wrapped-hero"><span class="wrapped-kicker">INTERVIUM · RÉTROSPECTIVE</span><h2>Votre année en un coup d’œil.</h2><p>On rassemble les moments marquants de votre activité.</p></div><div class="panel"><span class="spinner"></span> Préparation de votre Wrapped…</div></section>`;
+    if (wrappedError) return `<section class="wrapped-page"><div class="wrapped-hero"><span class="wrapped-kicker">INTERVIUM · RÉTROSPECTIVE</span><h2>Le Wrapped n’a pas pu être chargé.</h2><p>${escapeHtml(wrappedError)}</p><button class="primary" type="button" data-retry-wrapped>Réessayer</button></div></section>`;
     const data = wrappedData;
     if (!data) return `<section class="panel"><p class="empty">Aucune donnée disponible pour le moment.</p></section>`;
     const monthly = Array.from({ length: 12 }, (_, index) => ({ month: index + 1, count: Number(data.monthly?.find((item) => Number(item.month) === index + 1)?.count || 0) }));
@@ -880,7 +894,7 @@ function renderWrapped() {
         ${metric(data.equipments, "matériels suivis", "wrench")}
         ${metric(data.recipients, "destinataires de rapports", "send")}
       </div>
-      <div class="wrapped-panel wrapped-month-panel"><div class="wrapped-section-heading"><span>02 / LE RYTHME DE L’ANNÉE</span><h3>Chaque mois a son histoire.</h3><p>Nombre d’interventions selon leur date d’intervention (ou leur date de création si elle n’est pas renseignée).</p></div><div class="wrapped-chart" role="img" aria-label="Graphique mensuel des interventions">${monthBars}</div><div class="wrapped-chart-total"><strong>${Number(data.reports || 0).toLocaleString("fr-FR")}</strong><span>interventions sur l’année</span></div></div>
+      <div class="wrapped-panel wrapped-month-panel"><div class="wrapped-section-heading"><span>02 / LE RYTHME DE L’ANNÉE</span><h3>Chaque mois a son histoire.</h3><p>Nombre d’interventions dont la date d’intervention ou la date de création du rapport se situe dans l’année sélectionnée.</p></div><div class="wrapped-chart" role="img" aria-label="Graphique mensuel des interventions">${monthBars}</div><div class="wrapped-chart-total"><strong>${Number(data.reports || 0).toLocaleString("fr-FR")}</strong><span>interventions sur l’année</span></div></div>
       <div class="wrapped-rank-grid">
         <div class="wrapped-panel"><div class="wrapped-section-heading"><span>03 / LES RENDEZ-VOUS</span><h3>Les clients les plus suivis</h3></div>${renderWrappedList(data.top_clients, "Pas encore de classement pour cette année.")}</div>
         <div class="wrapped-panel"><div class="wrapped-section-heading"><span>04 / LE PARC</span><h3>Les matériels les plus suivis</h3></div>${renderWrappedList(data.top_equipment, "Aucun matériel associé aux interventions de cette année.")}</div>
@@ -987,6 +1001,7 @@ function bindMainActions(view) {
     document.querySelectorAll("[data-quick-view]").forEach((button) => button.addEventListener("click", () => navigateTo(button.dataset.quickView)));
     document.querySelectorAll("[data-quick-action='intervention']").forEach((button) => button.addEventListener("click", () => openNewIntervention()));
     document.getElementById("wrapped-year")?.addEventListener("change", (event) => { wrappedYear = Number(event.target.value); loadWrapped().catch((error) => toast(error.message, true)); });
+    document.querySelector("[data-retry-wrapped]")?.addEventListener("click", () => loadWrapped());
     document.getElementById("planning-prev")?.addEventListener("click", () => { planningCursor = new Date(planningCursor.getFullYear(), planningCursor.getMonth() - 1, 1); renderMain("planning"); loadPlanningMonth().catch((error) => toast(error.message, true)); });
     document.getElementById("planning-next")?.addEventListener("click", () => { planningCursor = new Date(planningCursor.getFullYear(), planningCursor.getMonth() + 1, 1); renderMain("planning"); loadPlanningMonth().catch((error) => toast(error.message, true)); });
     document.querySelectorAll("[data-edit-intervention]").forEach((b) => b.addEventListener("click", () => openIntervention(b.dataset.editIntervention)));
