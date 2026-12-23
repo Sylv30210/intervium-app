@@ -1,5 +1,5 @@
 import express from "express";
-import { apiRateLimit } from "../middleware/security.js";
+import { apiRateLimit, createPersistentRateLimiter } from "../middleware/security.js";
 import pool from "../config/database.js";
 import { verifyToken } from "../middleware/auth.js";
 import { AiServiceError, aiModelName, generateAiReply } from "../services/ai.js";
@@ -10,6 +10,21 @@ const MAX_MESSAGE_LENGTH = 4_000;
 const MAX_HISTORY_MESSAGES = 100;
 
 router.use(verifyToken);
+
+const aiDailyUserLimit = createPersistentRateLimiter({
+    name: "ai-daily-user",
+    windowMs: 24 * 60 * 60 * 1000,
+    max: Math.max(1, Number.parseInt(process.env.AI_DAILY_USER_LIMIT || "100", 10)),
+    message: "Quota quotidien Intervium AI atteint pour cet utilisateur. Réessayez plus tard.",
+    keyGenerator: (req) => `user:${req.user.entreprise_id}:${req.user.id}`,
+});
+const aiDailyCompanyLimit = createPersistentRateLimiter({
+    name: "ai-daily-company",
+    windowMs: 24 * 60 * 60 * 1000,
+    max: Math.max(1, Number.parseInt(process.env.AI_DAILY_COMPANY_LIMIT || "1000", 10)),
+    message: "Quota quotidien Intervium AI atteint pour cette entreprise. Réessayez plus tard.",
+    keyGenerator: (req) => `company:${req.user.entreprise_id}`,
+});
 
 function positiveId(value) { const id = Number(value); return Number.isSafeInteger(id) && id > 0 ? id : null; }
 function titleFor(message) { return message.replace(/\s+/g, " ").trim().slice(0, 80) || "Nouvelle conversation"; }
@@ -90,13 +105,13 @@ async function sendMessage(req, res, conversationId) {
     }
 }
 
-router.post("/conversations/:id/messages", async (req, res) => {
+router.post("/conversations/:id/messages", aiDailyUserLimit, aiDailyCompanyLimit, async (req, res) => {
     const id = positiveId(req.params.id);
     if (!id) return res.status(400).json({ error: "Conversation invalide." });
     return sendMessage(req, res, id);
 });
 
-router.post("/chat", async (req, res) => {
+router.post("/chat", aiDailyUserLimit, aiDailyCompanyLimit, async (req, res) => {
     return sendMessage(req, res, null);
 });
 
