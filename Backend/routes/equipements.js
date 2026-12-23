@@ -90,9 +90,6 @@ async function accessibleEquipment(id, entrepriseId, user) {
     if (user.role === "CLIENT") {
         values.push(user.id);
         accessFilter = "AND c.utilisateur_id = $3";
-    } else if (user.role === "TECHNICIEN" && !(await technicianCanViewAll(user, "view_all_equipment"))) {
-        values.push(user.id);
-        accessFilter = "AND EXISTS (SELECT 1 FROM interventions i WHERE i.equipement_id = e.id AND i.client_id = e.client_id AND i.entreprise_id = e.entreprise_id AND i.technicien_id = $3)";
     }
     const result = await pool.query(
         `SELECT e.*, c.nom AS client_nom,
