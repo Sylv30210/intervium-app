@@ -30,7 +30,15 @@ function sessionCookie() {
 }
 
 
-test("les anciennes sessions sans identifiant serveur sont refusées", async () => {
+test("les anciennes sessions sans identifiant serveur sont refusées", async (t) => {
+    const originalQuery = pool.query;
+    pool.query = async (sql) => {
+        if (sql.includes("INSERT INTO rate_limits")) {
+            return { rows: [{ request_count: 1, reset_at: new Date(Date.now() + 60_000) }] };
+        }
+        throw new Error(`Requête inattendue dans le test: ${sql}`);
+    };
+    t.after(() => { pool.query = originalQuery; });
     const token = jwt.sign(
         { id: 8, entreprise_id: 4, nom: "Admin", role: "ADMIN" },
         process.env.JWT_SECRET,
@@ -87,6 +95,7 @@ test("la modification de compte rejette une adresse de 255 caractères avant sa 
         if (sql.includes("FROM utilisateurs") && sql.includes("conditions_version")) {
             return { rows: [{ id: 8, entreprise_id: 4, role: "ADMIN", nom: "Admin", conditions_version: "2026-07-17", totp_active: true }] };
         }
+        if (sql.includes("FROM user_sessions")) return { rowCount: 1, rows: [{ id: "00000000-0000-4000-8000-000000000008" }] };
         if (sql.includes("UPDATE user_sessions")) return { rowCount: 0, rows: [] };
         if (sql.startsWith("UPDATE utilisateurs SET email=")) updateCalled = true;
         throw new Error(`Requête inattendue dans le test: ${sql}`);
