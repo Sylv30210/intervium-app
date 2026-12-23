@@ -11,7 +11,7 @@ const BLUE = "#1d4ed8";
 const DARK = "#172554";
 const GRAY = "#64748b";
 const LIGHT = "#e2e8f0";
-const PDF_HALF_WIDTH_TYPES = new Set(["text", "textarea", "date", "number", "checkbox", "select", "creator", "gps", "address", "client", "equipment", "signature", "electronic_signature", "technician_signature"]);
+const PDF_HALF_WIDTH_TYPES = new Set(["text", "textarea", "date", "number", "checkbox", "select", "creator", "gps", "address", "client", "equipment", "planned_object", "site_address", "scheduled_date", "signature", "electronic_signature", "technician_signature"]);
 
 export function pdfHalfWidthPlacement(field, nextField) {
     const usesHalfWidth = field?.width === "half" && PDF_HALF_WIDTH_TYPES.has(field?.type);
@@ -445,6 +445,23 @@ function reportSignatureLabel(doc, label, showLabel = true, x = 48, width = doc.
     fieldLabel(doc, label || "Signature", x, width, titleStyle);
 }
 
+export function reportTemplateFieldValue(field, templateData = {}, intervention = {}, now = new Date()) {
+    const automaticValues = {
+        planned_object: intervention.travaux_demandes ?? intervention.titre ?? "",
+        site_address: intervention.adresse_chantier ?? "",
+        scheduled_date: intervention.date_intervention ?? "",
+    };
+    if (Object.hasOwn(automaticValues, field?.type)) return automaticValues[field.type];
+    if (Object.hasOwn(templateData || {}, field?.key)) return templateData[field.key];
+    if (field?.type === "date" && field.dateMode !== "datetime-local") {
+        const year = now.getFullYear();
+        const month = String(now.getMonth() + 1).padStart(2, "0");
+        const day = String(now.getDate()).padStart(2, "0");
+        return `${year}-${month}-${day}`;
+    }
+    return field?.defaultValue ?? "";
+}
+
 function reportFieldValue(section, rawValue, equipment) {
     if (section.type === "planned_object" || section.type === "site_address") return String(rawValue ?? "");
     if (section.type === "scheduled_date") {
@@ -652,12 +669,7 @@ export async function generateInterventionPdf({ intervention, equipments, photos
                     renderPhotoBlock(field, photosBySection.get(field) || []);
                     continue;
                 }
-                const automaticValues = {
-                    planned_object: intervention.travaux_demandes ?? intervention.titre ?? "",
-                    site_address: intervention.adresse_chantier ?? "",
-                    scheduled_date: intervention.date_intervention ?? "",
-                };
-                const rawValue = Object.hasOwn(automaticValues, field.type) ? automaticValues[field.type] : templateData[field.key];
+                const rawValue = reportTemplateFieldValue(field, templateData, intervention);
                 if (["table", "price_table"].includes(field.type)) {
                     reportTable(doc, field, rawValue, fieldTitleStyle);
                     continue;
@@ -672,7 +684,7 @@ export async function generateInterventionPdf({ intervention, equipments, photos
                     const firstBottom = doc.y;
                     doc.y = startY;
                     if (checkboxValueUsesCheckmark(nextField, templateData[nextField.key])) reportCheckboxField(doc, nextField.label || nextField.key, templateData[nextField.key], pdfFieldLabelVisible(nextField), 48 + halfWidth + gap, halfWidth, fieldTitleStyle);
-                    else reportField(doc, nextField.label || nextField.key, reportFieldValue(nextField, templateData[nextField.key], equipments[0]), pdfFieldLabelVisible(nextField), 48 + halfWidth + gap, halfWidth, fieldTitleStyle);
+                    else reportField(doc, nextField.label || nextField.key, reportFieldValue(nextField, reportTemplateFieldValue(nextField, templateData, intervention), equipments[0]), pdfFieldLabelVisible(nextField), 48 + halfWidth + gap, halfWidth, fieldTitleStyle);
                     doc.y = Math.max(firstBottom, doc.y);
                     fieldIndex += 1;
                     continue;
