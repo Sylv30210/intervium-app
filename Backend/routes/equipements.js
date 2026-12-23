@@ -25,21 +25,21 @@ function installationYear(value) {
     return Number.isSafeInteger(year) && year >= 1900 && year <= 2200 ? year : undefined;
 }
 
+async function technicianHasPermission(user, permissionKey) {
+    if (user.role !== "TECHNICIEN") return true;
+    const result = await pool.query(
+        "SELECT permissions FROM utilisateurs WHERE id = $1 AND entreprise_id = $2",
+        [user.id, user.entreprise_id]
+    );
+    return result.rows[0]?.permissions?.[permissionKey] === true;
+}
+
 async function clientBelongsToTenant(clientId, entrepriseId) {
     const result = await pool.query(
         "SELECT 1 FROM clients WHERE id = $1 AND entreprise_id = $2",
         [clientId, entrepriseId]
     );
     return result.rowCount === 1;
-}
-
-async function technicianCanViewAll(user, permissionKey) {
-    if (user.role !== "TECHNICIEN") return true;
-    const result = await pool.query(
-        "SELECT permissions FROM utilisateurs WHERE id = $1 AND entreprise_id = $2",
-        [user.id, user.entreprise_id]
-    );
-    return result.rows[0]?.permissions?.[permissionKey] !== false;
 }
 
 router.get("/", async (req, res) => {
@@ -49,9 +49,6 @@ router.get("/", async (req, res) => {
     if (req.user.role === "CLIENT") {
         values.push(req.user.id);
         accessFilter = `AND c.utilisateur_id = ${values.length}`;
-    } else if (req.user.role === "TECHNICIEN" && !(await technicianCanViewAll(req.user, "view_all_equipment"))) {
-        values.push(req.user.id);
-        accessFilter = `AND EXISTS (SELECT 1 FROM interventions i WHERE i.equipement_id = e.id AND i.client_id = e.client_id AND i.entreprise_id = e.entreprise_id AND i.technicien_id = ${values.length})`;
     }
 
     try {
@@ -200,13 +197,16 @@ router.get("/:id/last-address", requireRole(["ADMIN", "TECHNICIEN"]), async (req
     }
 });
 
-router.post("/", requireRole(["ADMIN"]), async (req, res) => {
+router.post("/", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res) => {
     const clientId = positiveId(req.body.client_id);
     if (!clientId) return res.status(400).json({ error: "client_id invalide." });
     const year = installationYear(req.body.annee_installation);
     if (year === undefined) return res.status(400).json({ error: "Année d’installation invalide." });
 
     try {
+        if (!(await technicianHasPermission(req.user, "create_equipment"))) {
+            return res.status(403).json({ error: "Vous n’avez pas l’autorisation de créer des machines." });
+        }
         if (!(await clientBelongsToTenant(clientId, req.user.entreprise_id))) {
             return res.status(400).json({ error: "Client invalide pour cette entreprise." });
         }
@@ -236,7 +236,7 @@ router.post("/", requireRole(["ADMIN"]), async (req, res) => {
     }
 });
 
-router.put("/:id", requireRole(["ADMIN"]), async (req, res) => {
+router.put("/:id", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res) => {
     const id = positiveId(req.params.id);
     if (!id) return res.status(400).json({ error: "Identifiant matériel invalide." });
 
@@ -263,6 +263,9 @@ router.put("/:id", requireRole(["ADMIN"]), async (req, res) => {
     }
 
     try {
+        if (!(await technicianHasPermission(req.user, "edit_equipment"))) {
+            return res.status(403).json({ error: "Vous n’avez pas l’autorisation de modifier des machines." });
+        }
         if (supplied.includes("client_id")) {
             const clientId = values[supplied.indexOf("client_id")];
             if (!(await clientBelongsToTenant(clientId, req.user.entreprise_id))) {
