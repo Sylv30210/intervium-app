@@ -1830,6 +1830,8 @@ const TEMPLATE_FIELD_TYPES = [
     ["title", "Titre"], ["text", "Texte court"], ["textarea", "Zone de texte"],
     ["date", "Date et heure"], ["number", "Numérique"], ["checkbox", "Case à cocher"],
     ["select", "Liste de choix"], ["client", "Client"], ["equipment", "Matériel client"],
+    ["planned_object", "Objet de l’intervention"], ["site_address", "Adresse du chantier"],
+    ["scheduled_date", "Date prévue"], ["spacer", "Espace vide"],
     ["photo", "Photo"], ["multi_photo", "Multi-photos"], ["event_photos", "Photos événement"],
     ["signature", "Signature"], ["electronic_signature", "Signature électronique"],
     ["technician_signature", "Signature technicien"],
@@ -2649,6 +2651,12 @@ function renderReportFields(template, data = {}, interventionId = null, reportCo
         const wrapper = (content, extra = "") => `<div class="report-field ${section.width === "half" ? "half" : "full"} ${extra}">${content}${help}</div>`;
         if (section.type === "title") return `<h3 class="report-section-title">${escapeHtml(section.label)}</h3>`;
         if (section.type === "page_break") return `<div class="report-page-break"><hr><span class="field-help">Saut de page dans le PDF</span></div>`;
+        if (section.type === "spacer") return `<div class="report-field ${section.width === "half" ? "half" : "full"}" aria-hidden="true"><div class="field-help">Espace réservé dans le PDF</div></div>`;
+        if (["planned_object", "site_address", "scheduled_date"].includes(section.type)) {
+            const automaticValue = section.type === "planned_object" ? (reportContext?.travaux_demandes || reportContext?.titre || "") : section.type === "site_address" ? (reportContext?.adresse_chantier || "") : (reportContext?.date_intervention || "");
+            const displayValue = section.type === "scheduled_date" && automaticValue ? formatDate(automaticValue) : automaticValue;
+            return wrapper(`<div class="field">${label}<input value="${escapeHtml(displayValue || "Renseigné depuis la planification")}" disabled></div>`);
+        }
         if (["photo", "multi_photo", "event_photos"].includes(section.type)) return wrapper(`<div class="field">${label}<p class="muted">📷 Ajoutez jusqu’à ${Number(section.maxPhotos || (section.type === "photo" ? 1 : 5))} photo(s) depuis la fiche de l’intervention.</p></div>`);
         if (section.type === "technician_signature") {
             const manualSignatureUrl = typeof value === "string" && /^https?:\/\//i.test(value) ? value : "";
