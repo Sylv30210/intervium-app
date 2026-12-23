@@ -78,8 +78,8 @@ input:-webkit-autofill{animation:password-manager-autofill .01s both}@keyframes 
 
 
 /* Animations d'interface : progression, copie, notifications et gestes tactiles */
-.toast-stack{position:fixed;right:20px;bottom:20px;z-index:80;display:flex;flex-direction:column;align-items:flex-end;gap:9px;max-width:min(420px,calc(100vw - 32px));pointer-events:none}
-.toast-stack .toast{position:relative;right:auto;bottom:auto;width:100%;max-width:100%;pointer-events:auto;box-shadow:0 10px 28px rgba(15,23,42,.2);transition:opacity .18s ease,transform .18s ease}
+.toast-stack{position:fixed;right:20px;bottom:20px;z-index:80;display:flex;flex-direction:column;align-items:stretch;gap:9px;width:min(420px,calc(100vw - 32px));max-height:calc(100dvh - 40px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:2px;pointer-events:none}
+.toast-stack .toast{position:relative;right:auto;bottom:auto;width:100%;max-width:100%;min-width:0;overflow-wrap:anywhere;pointer-events:auto;box-shadow:0 10px 28px rgba(15,23,42,.2);transition:opacity .18s ease,transform .18s ease}
 .toast-stack .toast-out{opacity:0;transform:translateX(12px)}
 .stagger-in{animation:intervium-stagger-in .38s cubic-bezier(.2,.75,.25,1) both}
 @keyframes intervium-stagger-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
@@ -96,7 +96,7 @@ input:-webkit-autofill{animation:password-manager-autofill .01s both}@keyframes 
 .notification-item.is-swipe-revealed .notification-open{transform:translateX(-76px)}
 .notification-delete{flex:0 0 76px;min-width:76px}
 @media(max-width:768px){
-  .toast-stack{right:12px;bottom:calc(12px + env(safe-area-inset-bottom));left:12px;align-items:stretch;max-width:none}
+  .toast-stack{right:12px;bottom:calc(78px + env(safe-area-inset-bottom));left:12px;width:auto;max-width:none;max-height:calc(100dvh - 110px - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding:2px}
   .notification-item{touch-action:pan-y}
 }
 @media(prefers-reduced-motion:reduce){
