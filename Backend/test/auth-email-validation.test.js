@@ -38,7 +38,7 @@ test("la modification de compte accepte une adresse de 254 caractères", async (
             return { rows: [{ request_count: 1, reset_at: new Date(Date.now() + 60_000) }] };
         }
         if (sql.includes("FROM utilisateurs") && sql.includes("conditions_version")) {
-            return { rows: [{ id: 8, entreprise_id: 4, role: "ADMIN", nom: "Admin", conditions_version: "2026-07-17" }] };
+            return { rows: [{ id: 8, entreprise_id: 4, role: "ADMIN", nom: "Admin", conditions_version: "2026-07-17", totp_active: true }] };
         }
         if (sql.startsWith("UPDATE utilisateurs SET email=")) {
             updatedEmail = values[0];
@@ -70,7 +70,7 @@ test("la modification de compte rejette une adresse de 255 caractères avant sa 
             return { rows: [{ request_count: 1, reset_at: new Date(Date.now() + 60_000) }] };
         }
         if (sql.includes("FROM utilisateurs") && sql.includes("conditions_version")) {
-            return { rows: [{ id: 8, entreprise_id: 4, role: "ADMIN", nom: "Admin", conditions_version: "2026-07-17" }] };
+            return { rows: [{ id: 8, entreprise_id: 4, role: "ADMIN", nom: "Admin", conditions_version: "2026-07-17", totp_active: true }] };
         }
         if (sql.startsWith("UPDATE utilisateurs SET email=")) updateCalled = true;
         throw new Error(`Requête inattendue dans le test: ${sql}`);
