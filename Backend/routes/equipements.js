@@ -33,13 +33,25 @@ async function clientBelongsToTenant(clientId, entrepriseId) {
     return result.rowCount === 1;
 }
 
+async function technicianCanViewAll(user, permissionKey) {
+    if (user.role !== "TECHNICIEN") return true;
+    const result = await pool.query(
+        "SELECT permissions FROM utilisateurs WHERE id = $1 AND entreprise_id = $2",
+        [user.id, user.entreprise_id]
+    );
+    return result.rows[0]?.permissions?.[permissionKey] !== false;
+}
+
 router.get("/", async (req, res) => {
     const pagination = paginationFromRequest(req);
     const values = [req.user.entreprise_id];
     let accessFilter = "";
     if (req.user.role === "CLIENT") {
         values.push(req.user.id);
-        accessFilter = `AND c.utilisateur_id = $${values.length}`;
+        accessFilter = `AND c.utilisateur_id = ${values.length}`;
+    } else if (req.user.role === "TECHNICIEN" && !(await technicianCanViewAll(req.user, "view_all_equipment"))) {
+        values.push(req.user.id);
+        accessFilter = `AND EXISTS (SELECT 1 FROM interventions i WHERE i.equipement_id = e.id AND i.client_id = e.client_id AND i.entreprise_id = e.entreprise_id AND i.technicien_id = ${values.length})`;
     }
 
     try {
@@ -81,6 +93,9 @@ async function accessibleEquipment(id, entrepriseId, user) {
     if (user.role === "CLIENT") {
         values.push(user.id);
         accessFilter = "AND c.utilisateur_id = $3";
+    } else if (user.role === "TECHNICIEN" && !(await technicianCanViewAll(user, "view_all_equipment"))) {
+        values.push(user.id);
+        accessFilter = "AND EXISTS (SELECT 1 FROM interventions i WHERE i.equipement_id = e.id AND i.client_id = e.client_id AND i.entreprise_id = e.entreprise_id AND i.technicien_id = $3)";
     }
     const result = await pool.query(
         `SELECT e.*, c.nom AS client_nom,
