@@ -369,7 +369,7 @@ function reportCheckboxField(doc, label, values, showLabel = true, x = 48, width
 
 export function reportValue(section, rawValue) {
     if (rawValue === undefined || rawValue === null || rawValue === "") {
-        return section.defaultValue || "";
+        return section.defaultValue ?? "";
     }
     if (typeof rawValue === "boolean") return rawValue ? "Oui" : "Non";
     if (Array.isArray(rawValue)) {
@@ -442,7 +442,7 @@ function reportSignatureLabel(doc, label, showLabel = true, x = 48, width = doc.
 }
 
 function reportFieldValue(section, rawValue, equipment) {
-    if (section.type === "planned_object" || section.type === "site_address") return String(rawValue || "");
+    if (section.type === "planned_object" || section.type === "site_address") return String(rawValue ?? "");
     if (section.type === "scheduled_date") {
         const date = new Date(`${String(rawValue || "").slice(0, 10)}T12:00:00`);
         return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("fr-FR").format(date);
@@ -649,9 +649,9 @@ export async function generateInterventionPdf({ intervention, equipments, photos
                     continue;
                 }
                 const automaticValues = {
-                    planned_object: intervention.travaux_demandes || intervention.titre || "",
-                    site_address: intervention.adresse_chantier || "",
-                    scheduled_date: intervention.date_intervention || "",
+                    planned_object: intervention.travaux_demandes ?? intervention.titre ?? "",
+                    site_address: intervention.adresse_chantier ?? "",
+                    scheduled_date: intervention.date_intervention ?? "",
                 };
                 const rawValue = Object.hasOwn(automaticValues, field.type) ? automaticValues[field.type] : templateData[field.key];
                 if (["table", "price_table"].includes(field.type)) {
