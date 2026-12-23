@@ -445,12 +445,36 @@ function reportSignatureLabel(doc, label, showLabel = true, x = 48, width = doc.
     fieldLabel(doc, label || "Signature", x, width, titleStyle);
 }
 
+function isInterventionDateField(field) {
+    if (["scheduled_date", "date_intervention"].includes(field?.type)) return true;
+    if (field?.type !== "date") return false;
+    const identity = `${field.key || ""} ${field.label || ""}`
+        .normalize("NFD")
+        .replace(/[\\u0300-\\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim();
+    return identity.includes("date intervention") || identity.includes("date d intervention");
+}
+
+export function formatScheduledDate(rawValue) {
+    if (rawValue === null || rawValue === undefined || rawValue === "") return "";
+    const date = rawValue instanceof Date
+        ? rawValue
+        : /^\\d{4}-\\d{2}-\\d{2}$/.test(String(rawValue).slice(0, 10))
+            ? new Date(`${String(rawValue).slice(0, 10)}T12:00:00`)
+            : new Date(rawValue);
+    return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("fr-FR").format(date);
+}
+
 export function reportTemplateFieldValue(field, templateData = {}, intervention = {}, now = new Date()) {
     const automaticValues = {
         planned_object: intervention.travaux_demandes ?? intervention.titre ?? "",
         site_address: intervention.adresse_chantier ?? "",
         scheduled_date: intervention.date_intervention ?? "",
+        date_intervention: intervention.date_intervention ?? "",
     };
+    if (isInterventionDateField(field)) return intervention.date_intervention ?? templateData[field?.key] ?? "";
     if (Object.hasOwn(automaticValues, field?.type)) return automaticValues[field.type];
     if (Object.hasOwn(templateData || {}, field?.key)) return templateData[field.key];
     if (field?.type === "date" && field.dateMode !== "datetime-local") {
@@ -464,10 +488,7 @@ export function reportTemplateFieldValue(field, templateData = {}, intervention 
 
 function reportFieldValue(section, rawValue, equipment) {
     if (section.type === "planned_object" || section.type === "site_address") return String(rawValue ?? "");
-    if (section.type === "scheduled_date") {
-        const date = new Date(`${String(rawValue || "").slice(0, 10)}T12:00:00`);
-        return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("fr-FR").format(date);
-    }
+    if (isInterventionDateField(section)) return formatScheduledDate(rawValue);
     if (section.type !== "equipment") return reportValue(section, rawValue);
     return equipment
         ? [equipment.type, equipment.marque, equipment.modele, equipment.numero_serie && `N° ${equipment.numero_serie}`, equipment.annee_installation && `Année ${equipment.annee_installation}`].filter(Boolean).join(" - ")
