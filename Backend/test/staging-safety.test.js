@@ -35,6 +35,18 @@ test("staging rejects mismatched application and migration databases", () => {
     const env = valid(); env.MIGRATION_DATABASE_URL = "postgresql://migrator:secret@staging-db.internal:5432/other_database";
     assert.throws(() => assertStagingDatabaseConfig(env), /STAGING_MIGRATION_DATABASE_NAME_FORBIDDEN/);
 });
+test("staging rejects Neon hosts and database names that do not identify test data", () => {
+    const neon = valid();
+    neon.STAGING_DATABASE_ALLOWED_HOSTS = "ep-production.neon.tech";
+    neon.DATABASE_URL = "postgresql://app:secret@ep-production.neon.tech:5432/intervium_validation";
+    neon.MIGRATION_DATABASE_URL = neon.DATABASE_URL;
+    assert.throws(() => assertStagingDatabaseConfig(neon), /STAGING_APP_DATABASE_HOST_FORBIDDEN/);
+    const productionName = valid();
+    productionName.STAGING_DATABASE_NAME = "neondb";
+    productionName.DATABASE_URL = "postgresql://app:secret@staging-db.internal:5432/neondb";
+    productionName.MIGRATION_DATABASE_URL = productionName.DATABASE_URL;
+    assert.throws(() => assertStagingDatabaseConfig(productionName), /STAGING_DATABASE_NAME_MUST_BE_TEST/);
+});
 test("staging rejects DB_* fallbacks that could bypass URL validation", () => {
     const env = valid(); env.DB_HOST = "production-db.example";
     assert.throws(() => assertStagingDatabaseConfig(env), /STAGING_DB_FALLBACK_FORBIDDEN/);
@@ -62,7 +74,7 @@ test("staging requires explicit SMTP and Gmail disable flags", () => {
     assert.throws(() => assertStagingExternalServicesDisabled(gmail), /STAGING_GMAIL_MUST_BE_EXPLICITLY_DISABLED/);
 });
 test("staging rejects OAuth, Sentry and AWS backup credentials", () => {
-    for (const name of ["GOOGLE_CLIENT_SECRET", "MICROSOFT_CLIENT_SECRET", "SENTRY_DSN", "AWS_ROLE_ARN", "BACKUP_DATABASE_URL"]) {
+    for (const name of ["GOOGLE_CLIENT_SECRET", "MICROSOFT_CLIENT_SECRET", "SENTRY_DSN", "AWS_ROLE_ARN", "BACKUP_DATABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "NEON_API_KEY"]) {
         const env = valid(); env[name] = "present";
         assert.throws(() => assertStagingExternalServicesDisabled(env), /STAGING_EXTERNAL_SERVICE_FORBIDDEN/);
     }

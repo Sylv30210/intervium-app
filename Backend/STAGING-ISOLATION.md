@@ -11,7 +11,7 @@ It does not create a Render service, apply migrations, or prove infrastructure-l
 - Set `STAGING_DATABASE_NAME` to its exact database name. Both URLs must resolve to that name and an allowlisted hostname.
 - Set three independent, random values (at least 32 characters) in `STAGING_JWT_SECRET`, `STAGING_TOTP_ENCRYPTION_KEY`, and `STAGING_EMAIL_CREDENTIALS_ENCRYPTION_KEY`. Generic secret variables are rejected if already present, then populated only from these staging-prefixed values.
 - Keep `STORAGE_DRIVER=local`, `EMAIL_SENDING_ENABLED=false`, and `GMAIL_SENDING_ENABLED=false`.
-- Do not configure Cloudinary, Google/Microsoft OAuth, SMTP credentials, Sentry, AWS, or backup credentials.
+- Do not configure Cloudinary, Google/Microsoft OAuth, SMTP credentials, Sentry, AWS, Neon API/database credentials, Supabase credentials, or backup credentials.
 
 ## Application-level guarantees
 

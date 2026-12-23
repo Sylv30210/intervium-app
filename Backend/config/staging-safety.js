@@ -13,7 +13,9 @@ const FORBIDDEN_STAGING_VARIABLES = [
     "GOOGLE_REDIRECT_URI", "GOOGLE_TOKEN_ENCRYPTION_KEY", "MICROSOFT_CLIENT_ID",
     "MICROSOFT_CLIENT_SECRET", "MICROSOFT_REDIRECT_URI", "BACKUP_DATABASE_URL",
     "BACKUP_ENCRYPTION_KEY", "AWS_ROLE_ARN", "AWS_ACCESS_KEY_ID",
-    "AWS_SECRET_ACCESS_KEY", "S3_BACKUP_BUCKET",
+    "AWS_SECRET_ACCESS_KEY", "S3_BACKUP_BUCKET", "NEON_API_KEY", "NEON_API_TOKEN",
+    "NEON_PROJECT_ID", "NEON_DATABASE_URL", "SUPABASE_URL", "SUPABASE_ANON_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_ACCESS_TOKEN",
 ];
 
 function fail(code) { throw new Error(code); }
@@ -39,6 +41,7 @@ export function assertStagingDatabaseConfig(env = process.env) {
         .split(",").map((host) => host.trim().toLowerCase().replace(/\.$/, "")).filter(Boolean);
     const expectedDatabase = String(env.STAGING_DATABASE_NAME || "").trim();
     if (!allowedHosts.length || !expectedDatabase) fail("STAGING_DATABASE_ALLOWLIST_REQUIRED");
+    if (!/(staging|validation|test)/i.test(expectedDatabase)) fail("STAGING_DATABASE_NAME_MUST_BE_TEST");
     for (const name of ["DATABASE_URL", "MIGRATION_DATABASE_URL"]) {
         if (!String(env[name] || "").trim()) fail(`STAGING_${name}_REQUIRED`);
     }
@@ -48,7 +51,7 @@ export function assertStagingDatabaseConfig(env = process.env) {
     const app = parsePostgresUrl(env.DATABASE_URL, "APP");
     const migration = parsePostgresUrl(env.MIGRATION_DATABASE_URL, "MIGRATION");
     for (const [label, target] of [["APP", app], ["MIGRATION", migration]]) {
-        if (!allowedHosts.includes(target.host)) fail(`STAGING_${label}_DATABASE_HOST_FORBIDDEN`);
+        if (!allowedHosts.includes(target.host) || target.host === "intervium-app.onrender.com" || target.host.endsWith(".neon.tech") || target.host.endsWith(".supabase.co")) fail(`STAGING_${label}_DATABASE_HOST_FORBIDDEN`);
         if (target.database !== expectedDatabase) fail(`STAGING_${label}_DATABASE_NAME_FORBIDDEN`);
     }
     if (app.database !== migration.database) fail("STAGING_DATABASE_TARGET_MISMATCH");
