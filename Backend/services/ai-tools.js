@@ -20,7 +20,7 @@ const ACTIONS = {
  create_report_template:{category:"modeles",type:"CREATE",method:"POST",path:()=>"/api/modeles"},
  update_report_template:{category:"modeles",type:"UPDATE",method:"PUT",path:a=>`/api/modeles/${positiveId(a.id)}`,alwaysConfirm:true},
  delete_report_template:{category:"modeles",type:"DELETE",method:"DELETE",path:a=>`/api/modeles/${positiveId(a.id)}`,alwaysConfirm:true},
- create_commercial_document:{category:"documents",type:"CREATE",method:"POST",path:()=>"/api/documents"},
+ create_commercial_document:{category:"documents",type:"CREATE",method:"POST",path:()=>"/api/documents",alwaysConfirm:true},
  update_commercial_document:{category:"documents",type:"UPDATE",method:"PUT",path:a=>`/api/documents/${positiveId(a.id)}`,alwaysConfirm:true},
  delete_commercial_document:{category:"documents",type:"DELETE",method:"DELETE",path:a=>`/api/documents/${positiveId(a.id)}`,alwaysConfirm:true},
 };
