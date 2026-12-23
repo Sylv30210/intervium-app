@@ -595,18 +595,18 @@ router.patch("/users/:id", verifyToken, requireRole(["ADMIN"]), async (req, res)
         }
         if (password) {
             values.push(await bcrypt.hash(password, 12));
-            assignments.push(`password = ${values.length}`, "doit_changer_mot_de_passe = FALSE");
+            assignments.push(`password = $${values.length}`, "doit_changer_mot_de_passe = FALSE");
         }
         if (permissions !== undefined) {
             values.push(JSON.stringify(permissions));
-            assignments.push(`permissions = ${values.length}::jsonb`);
+            assignments.push(`permissions = $${values.length}::jsonb`);
         }
         values.push(id, req.user.entreprise_id);
         const result = await pool.query(
             `UPDATE utilisateurs
              SET ${assignments.join(", ")}, updated_at = NOW()
              WHERE id = $${values.length - 1} AND entreprise_id = $${values.length} AND role = 'TECHNICIEN'
-             RETURNING id, entreprise_id, nom, email, role, actif, signature_url, created_at, updated_at`,
+             RETURNING id, entreprise_id, nom, email, role, actif, signature_url, permissions, created_at, updated_at`,
             values
         );
         if (!result.rowCount) return res.status(404).json({ error: "Technicien introuvable." });
