@@ -8,7 +8,7 @@ import { logActivity } from "../services/activity.js";
 import { removeStoredUpload } from "../services/storage.js";
 import { apiRateLimit, createPersistentRateLimiter } from "../middleware/security.js";
 import { verify as verifyTotp } from "otplib";
-import { decryptSecret } from "../services/secret-box.js";
+import { decryptSecret, encryptSecret } from "../services/secret-box.js";
 
 const router = express.Router();
 router.use(apiRateLimit);
