@@ -273,7 +273,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(commercialDocumentConfirmation.status, 200);
         const commercialDocumentId = Number(commercialDocumentConfirmation.action.result.result.id);
         assert.ok(Number.isSafeInteger(commercialDocumentId));
-        const commercialSearch = await runAiTool("search_commercial_documents", { query: commercialDocument.result.numero }, aiContext);
+        const commercialSearch = await runAiTool("search_commercial_documents", { query: commercialDocumentConfirmation.action.result.result.numero }, aiContext);
         assert.ok(commercialSearch.documents.some((entry) => Number(entry.id) === commercialDocumentId));
         const commercialUpdate = await runAiTool("update_commercial_document", {
             id: commercialDocumentId, client_id: automaticClientId, type: "DEVIS", statut: "BROUILLON", devise: "EUR",
