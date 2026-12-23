@@ -41,6 +41,7 @@ export async function callInterviumApi({ user, baseUrl, origin, method = "GET", 
             signal: controller.signal,
             redirect: "error",
         });
+        if (response.status === 204) return { status: 204, data: null };
         const type = response.headers.get("content-type") || "";
         if (type.includes("application/pdf") && response.ok) {
             return { status: response.status, data: { download_path: path, filename: response.headers.get("content-disposition")?.match(/filename="?([^";]+)"?/i)?.[1] || null } };
