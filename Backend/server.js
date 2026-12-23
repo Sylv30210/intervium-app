@@ -113,7 +113,7 @@ async function authorizeLocalMedia(req, res, next) {
             query = `SELECT 1 FROM interventions i ${mediaJoin}
                      JOIN clients c ON c.id = i.client_id AND c.entreprise_id = i.entreprise_id
                      WHERE i.entreprise_id = $1 AND ${mediaColumn} LIKE $2
-                       AND ($3 IN ('ADMIN', 'SUPER_DEVELOPPEUR') OR ($3 = 'TECHNICIEN' AND i.technicien_id = $4)
+                       AND ($3 IN ('ADMIN', 'SUPER_DEVELOPPEUR', 'TECHNICIEN')
                             OR ($3 = 'CLIENT' AND c.utilisateur_id = $4))`;
             values = [req.user.entreprise_id, suffix, req.user.role, req.user.id];
         }
