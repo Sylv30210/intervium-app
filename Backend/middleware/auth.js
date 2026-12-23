@@ -121,7 +121,8 @@ export async function verifyToken(req, res, next) {
         if (Number(activeUser.session_version ?? 0) !== sessionUser.session_version) {
             return res.status(401).json({ error: "Session révoquée. Veuillez vous reconnecter." });
         }
-        if (activeUser.role === "SUPER_DEVELOPPEUR"
+        if ((activeUser.role === "SUPER_DEVELOPPEUR"
+                || (activeUser.role === "ADMIN" && (activeUser.totp_active === true || Boolean(activeUser.totp_secret_chiffre))))
             && (activeUser.totp_active !== true || !activeUser.totp_secret_chiffre)) {
             return res.status(401).json({ error: "La double authentification doit être configurée avant de continuer.", code: "MFA_SETUP_REQUIRED" });
         }
