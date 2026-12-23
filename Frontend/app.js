@@ -22,6 +22,9 @@ let creationClients = [];
 let creationEquipements = [];
 let reportTemplates = [];
 let commercialDocuments = []; // Données historiques conservées, module volontairement masqué dans la navigation principale.
+let wrappedData = null;
+let wrappedYear = new Date().getFullYear();
+let wrappedLoading = false;
 let planningCursor = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let templateDraftSections = [];
 let currentView = "dashboard";
@@ -131,6 +134,7 @@ function navigateTo(view, replace = false) {
     history[method]({ view }, "", `#${view}`);
     renderMain(view);
     if (view === "planning") loadPlanningMonth().catch((error) => toast(error.message, true));
+    if (view === "wrapped") loadWrapped().catch((error) => toast(error.message, true));
 }
 
 function showOfflineScreen(message = "Les données sécurisées nécessitent une connexion au serveur.") {
@@ -457,7 +461,7 @@ function renderMain(view = "dashboard") {
     const sessionRole = currentUser.role === "ADMIN" ? "Admin" : currentUser.role === "TECHNICIEN" ? "Technicien" : "Client";
     app.innerHTML = `<div class="shell">
       <aside class="sidebar"><div>${logoLockup()}<div class="muted">${escapeHtml(currentEntreprise?.nom || "")}</div></div>
-        <nav class="nav">${navButton("dashboard", "Tableau de bord", view, "home")}${navButton("interventions", "Rapports", view, "interventions")}${currentUser.role === "CLIENT" ? "" : `${navButton("planning", "Planning", view, "calendar")}${navButton("clients", "Clients", view, "clients")}${navButton("equipements", "Matériels", view, "equipment")}${navButton("modeles", "Modèles de rapport", view, "template")}`}${currentUser.role === "ADMIN" ? `${navButton("equipe", "Équipe", view, "team")}${navButton("activity", "Historique", view, "history")}` : ""}</nav>
+        <nav class="nav">${navButton("dashboard", "Tableau de bord", view, "home")}${navButton("interventions", "Rapports", view, "interventions")}${currentUser.role !== "CLIENT" ? navButton("wrapped", "Wrapped 2026", view, "sparkles") : ""}${currentUser.role === "CLIENT" ? "" : `${navButton("planning", "Planning", view, "calendar")}${navButton("clients", "Clients", view, "clients")}${navButton("equipements", "Matériels", view, "equipment")}${navButton("modeles", "Modèles de rapport", view, "template")}`}${currentUser.role === "ADMIN" ? `${navButton("equipe", "Équipe", view, "team")}${navButton("activity", "Historique", view, "history")}` : ""}</nav>
         <div class="profile"><strong>${escapeHtml(currentUser.nom)}</strong><br>${escapeHtml(currentUser.role)}<div class="profile-actions"><button class="icon-button install-button" data-install-app hidden>${icon("download")} Installer Intervium</button><button id="desktop-settings" class="icon-button">${icon("settings")} Paramètres</button><button id="desktop-logout" class="secondary">${icon("logout")} Déconnexion</button></div></div>
       </aside>
       <header class="mobile-header">${logoLockup("compact mobile-brand")}<div class="mobile-session" aria-label="Session connectée"><strong>${escapeHtml(currentUser.nom)}</strong><span>${escapeHtml(sessionCompany)} · ${escapeHtml(sessionRole)}</span></div><div class="mobile-user"><button id="mobile-settings" class="mobile-settings icon-only" aria-label="Ouvrir les paramètres" title="Paramètres">${icon("settings")}</button><button id="mobile-logout" class="mobile-logout icon-only" aria-label="Se déconnecter" title="Déconnexion">${icon("logout")}</button></div></header>
@@ -503,6 +507,7 @@ function mobileNavigationItems() {
     const items = [
         { view: "dashboard", icon: "home", label: "Tableau de bord" },
         { view: "interventions", icon: "interventions", label: "Rapports" },
+        ...(currentUser.role !== "CLIENT" ? [{ view: "wrapped", icon: "sparkles", label: "Wrapped" }] : []),
     ];
     if (currentUser.role !== "CLIENT") items.push(
         { view: "planning", icon: "calendar", label: "Planning" },
@@ -662,6 +667,7 @@ function adminButtonFor(view) {
 function renderView(view) {
     if (view === "dashboard") return renderDashboard();
     if (view === "interventions") return renderInterventions();
+    if (view === "wrapped") return renderWrapped();
     if (view === "planning") return renderPlanning();
     if (view === "clients") return renderClients();
     if (view === "equipements") return renderEquipements();
@@ -829,6 +835,58 @@ function bindServerSearch() {
     }));
 }
 
+
+async function loadWrapped() {
+    wrappedLoading = true;
+    if (currentView === "wrapped") renderMain("wrapped");
+    try {
+        wrappedData = await api(`/interventions/wrapped?year=${wrappedYear}`);
+    } finally {
+        wrappedLoading = false;
+        if (currentView === "wrapped") renderMain("wrapped");
+    }
+}
+
+function renderWrappedList(items, emptyText) {
+    if (!items?.length) return `<p class="wrapped-empty">${escapeHtml(emptyText)}</p>`;
+    return `<ol class="wrapped-ranking">${items.map((item, index) => `<li><span class="wrapped-rank">${index + 1}</span><span class="wrapped-rank-name">${escapeHtml(item.name)}</span><strong>${Number(item.count).toLocaleString("fr-FR")}</strong></li>`).join("")}</ol>`;
+}
+
+function renderWrapped() {
+    const years = Array.from({ length: 5 }, (_, index) => new Date().getFullYear() - index);
+    const yearOptions = years.map((year) => `<option value="${year}" ${year === wrappedYear ? "selected" : ""}>${year}</option>`).join("");
+    if (wrappedLoading && !wrappedData) return `<section class="wrapped-page"><div class="wrapped-hero"><span class="wrapped-kicker">INTERVIUM · RÉTROSPECTIVE</span><h2>Votre année en un coup d’œil.</h2><p>On rassemble les moments marquants de votre activité.</p></div><div class="panel"><span class="spinner"></span> Préparation de votre Wrapped…</div></section>`;
+    const data = wrappedData;
+    if (!data) return `<section class="panel"><p class="empty">Aucune donnée disponible pour le moment.</p></section>`;
+    const monthly = Array.from({ length: 12 }, (_, index) => ({ month: index + 1, count: Number(data.monthly?.find((item) => Number(item.month) === index + 1)?.count || 0) }));
+    const maxMonthly = Math.max(1, ...monthly.map((item) => item.count));
+    const monthNames = new Intl.DateTimeFormat("fr-FR", { month: "short" });
+    const monthBars = monthly.map((item) => `<div class="wrapped-month"><div class="wrapped-bar-track"><span style="height:${Math.max(item.count ? 8 : 0, item.count / maxMonthly * 100)}%" title="${item.count} rapport(s)"></span></div><small>${monthNames.format(new Date(2026, item.month - 1, 1)).replace(".", "")}</small></div>`).join("");
+    const metric = (value, label, iconName) => `<article class="wrapped-metric"><span class="wrapped-metric-icon">${icon(iconName)}</span><strong>${Number(value || 0).toLocaleString("fr-FR")}</strong><span>${label}</span></article>`;
+    return `<section class="wrapped-page">
+      <div class="wrapped-hero"><div class="wrapped-hero-top"><span class="wrapped-kicker">INTERVIUM · RÉTROSPECTIVE</span><label class="wrapped-year-label" for="wrapped-year">Année <select id="wrapped-year">${yearOptions}</select></label></div>
+        <p class="wrapped-eyebrow">${data.scope === "company" ? "L’ANNÉE DE VOTRE ENTREPRISE" : "VOTRE ANNÉE SUR LE TERRAIN"}</p>
+        <h2>${wrappedYear}<br><span>en mouvement.</span></h2><p>Une année de travail, de suivi et de savoir-faire. Voici ce qu’elle raconte.</p>
+        <div class="wrapped-orbit wrapped-orbit-one"></div><div class="wrapped-orbit wrapped-orbit-two"></div>
+      </div>
+      <div class="wrapped-section-heading"><span>01 / LES CHIFFRES CLÉS</span><h3>Du concret. Beaucoup de concret.</h3></div>
+      <div class="wrapped-metrics">
+        ${metric(data.reports, "interventions enregistrées", "clipboard-list")}
+        ${metric(data.finished, "interventions terminées", "check-circle")}
+        ${metric(data.clients, "clients accompagnés", "users")}
+        ${metric(data.equipments, "matériels suivis", "wrench")}
+        ${metric(data.recipients, "destinataires de rapports", "send")}
+      </div>
+      <div class="wrapped-panel wrapped-month-panel"><div class="wrapped-section-heading"><span>02 / LE RYTHME DE L’ANNÉE</span><h3>Chaque mois a son histoire.</h3><p>Nombre d’interventions selon leur date d’intervention (ou leur date de création si elle n’est pas renseignée).</p></div><div class="wrapped-chart" role="img" aria-label="Graphique mensuel des interventions">${monthBars}</div><div class="wrapped-chart-total"><strong>${Number(data.reports || 0).toLocaleString("fr-FR")}</strong><span>interventions sur l’année</span></div></div>
+      <div class="wrapped-rank-grid">
+        <div class="wrapped-panel"><div class="wrapped-section-heading"><span>03 / LES RENDEZ-VOUS</span><h3>Les clients les plus suivis</h3></div>${renderWrappedList(data.top_clients, "Pas encore de classement pour cette année.")}</div>
+        <div class="wrapped-panel"><div class="wrapped-section-heading"><span>04 / LE PARC</span><h3>Les matériels les plus suivis</h3></div>${renderWrappedList(data.top_equipment, "Aucun matériel associé aux interventions de cette année.")}</div>
+        ${data.scope === "company" ? `<div class="wrapped-panel wrapped-team-panel"><div class="wrapped-section-heading"><span>05 / LE COLLECTIF</span><h3>Le classement de l’équipe</h3></div>${renderWrappedList(data.top_technicians, "Aucune activité technicien enregistrée cette année.")}</div>` : ""}
+      </div>
+      <div class="wrapped-footer"><span>INTERVIUM · ${wrappedYear}</span><h3>Le travail bien fait<br>laisse des traces.</h3><p>Merci à toutes celles et ceux qui font avancer l’activité, intervention après intervention.</p></div>
+    </section>`;
+}
+
 function renderInterventions() { return `<section class="panel">${serverSearch("interventions")}${interventionTable(interventions, true)}${serverPager("interventions")}</section>`; }
 
 function renderPlanning() {
@@ -925,6 +983,7 @@ function bindMainActions(view) {
     });
     document.querySelectorAll("[data-quick-view]").forEach((button) => button.addEventListener("click", () => navigateTo(button.dataset.quickView)));
     document.querySelectorAll("[data-quick-action='intervention']").forEach((button) => button.addEventListener("click", () => openNewIntervention()));
+    document.getElementById("wrapped-year")?.addEventListener("change", (event) => { wrappedYear = Number(event.target.value); loadWrapped().catch((error) => toast(error.message, true)); });
     document.getElementById("planning-prev")?.addEventListener("click", () => { planningCursor = new Date(planningCursor.getFullYear(), planningCursor.getMonth() - 1, 1); renderMain("planning"); loadPlanningMonth().catch((error) => toast(error.message, true)); });
     document.getElementById("planning-next")?.addEventListener("click", () => { planningCursor = new Date(planningCursor.getFullYear(), planningCursor.getMonth() + 1, 1); renderMain("planning"); loadPlanningMonth().catch((error) => toast(error.message, true)); });
     document.querySelectorAll("[data-edit-intervention]").forEach((b) => b.addEventListener("click", () => openIntervention(b.dataset.editIntervention)));
