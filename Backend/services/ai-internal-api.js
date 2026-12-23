@@ -1,0 +1,62 @@
+import jwt from "jsonwebtoken";
+
+const INTERNAL_TIMEOUT_MS = 15_000;
+const ALLOWED_METHODS = new Set(["GET", "POST", "PUT", "DELETE"]);
+
+export async function callInterviumApi({ user, baseUrl, origin, method = "GET", path, body }) {
+    if (!ALLOWED_METHODS.has(method) || typeof path !== "string" || !path.startsWith("/api/")) {
+        throw new Error("AI_INTERNAL_ROUTE_NOT_ALLOWED");
+    }
+    if (!process.env.JWT_SECRET || !user?.session_id) {
+        throw new Error("AI_INTERNAL_SESSION_UNAVAILABLE");
+    }
+    const homeCompanyId = Number(user.home_entreprise_id ?? user.entreprise_id);
+    const tokenPayload = {
+        id: Number(user.id),
+        entreprise_id: homeCompanyId,
+        nom: String(user.nom || ""),
+        role: user.role,
+        session_version: Number(user.session_version || 0),
+        session_id: String(user.session_id),
+        ...(user.impersonated_company_id ? {
+            impersonated_company_id: Number(user.impersonated_company_id),
+            support_expires_at: Number(user.support_expires_at || 0),
+            support_write_until: user.support_write ? Number(user.support_expires_at || 0) : 0,
+        } : {}),
+    };
+    const token = jwt.sign(tokenPayload, process.env.JWT_SECRET, { algorithm: "HS256", expiresIn: "60s" });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), INTERNAL_TIMEOUT_MS);
+    try {
+        const response = await fetch(new URL(path, baseUrl), {
+            method,
+            headers: {
+                Cookie: `intervium_sid=${encodeURIComponent(token)}`,
+                ...(origin ? { Origin: origin } : {}),
+                ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+                Accept: "application/json",
+            },
+            ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+            signal: controller.signal,
+            redirect: "error",
+        });
+        const type = response.headers.get("content-type") || "";
+        if (!type.includes("application/json")) {
+            if (!response.ok) throw new Error(`AI_INTERNAL_API_${response.status}`);
+            throw new Error("AI_INTERNAL_UNEXPECTED_RESPONSE");
+        }
+        const data = await response.json();
+        if (!response.ok) {
+            const error = new Error(data?.error || `AI_INTERNAL_API_${response.status}`);
+            error.status = response.status;
+            error.code = data?.code;
+            throw error;
+        }
+        return { status: response.status, data };
+    } catch (error) {
+        if (error.name === "AbortError") throw new Error("AI_INTERNAL_API_TIMEOUT");
+        throw error;
+    } finally {
+        clearTimeout(timeout);
+    }
+}
