@@ -2,15 +2,18 @@
 // Ce module centralise désormais les chemins utilisés par le stockage disque.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { initializeStagingSafety, isStagingEnvironment } from "./staging-safety.js";
+
+initializeStagingSafety();
 
 const backendDirectory = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
     ".."
 );
 
-export const STORAGE_DRIVER = String(
-    process.env.STORAGE_DRIVER || (process.env.CLOUDINARY_URL ? "cloudinary" : "local")
-).toLowerCase();
+export const STORAGE_DRIVER = isStagingEnvironment()
+    ? "local"
+    : String(process.env.STORAGE_DRIVER || (process.env.CLOUDINARY_URL ? "cloudinary" : "local")).toLowerCase();
 
 if (!["local", "cloudinary"].includes(STORAGE_DRIVER)) {
     throw new Error("STORAGE_DRIVER doit valoir 'local' ou 'cloudinary'.");

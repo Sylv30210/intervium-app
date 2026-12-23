@@ -41,8 +41,6 @@ services:
         sync: false
       - key: APP_URL
         sync: false
-      # URL publique Netlify (ou domaine frontal canonique), sans chemin.
-      # L'API, OAuth, IA, PDF, e-mails et Neon restent exécutés par Render.
       - key: FRONTEND_ORIGIN
         sync: false
       - key: GMAIL_SENDING_ENABLED
@@ -57,9 +55,12 @@ services:
         value: production
       - key: NEON_BACKUPS_CONFIRMED
         value: "false"
+
+  # Blueprint uniquement : ce bloc ne crée pas le service tant qu'il n'est pas appliqué
+  # explicitement dans Render. Il reste sans secrets de fournisseurs externes.
   - type: web
     name: intervium-staging
-    branch: dev
+    branch: feat/intervium-ai-actions
     runtime: node
     plan: free
     region: frankfurt
@@ -70,50 +71,33 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      # Use a separate Neon test project/database; never copy production URLs.
+      - key: APP_ENV
+        value: staging
+      - key: STAGING_MODE
+        value: "true"
       - key: DATABASE_URL
         sync: false
       - key: MIGRATION_DATABASE_URL
         sync: false
-      # Render generates a value independently for this service.
-      - key: JWT_SECRET
+      - key: STAGING_DATABASE_ALLOWED_HOSTS
+        sync: false
+      - key: STAGING_DATABASE_NAME
+        sync: false
+      - key: STAGING_JWT_SECRET
         generateValue: true
+      - key: STAGING_TOTP_ENCRYPTION_KEY
+        sync: false
+      - key: STAGING_EMAIL_CREDENTIALS_ENCRYPTION_KEY
+        sync: false
       - key: STORAGE_DRIVER
-        value: cloudinary
-      # Configure staging-only Cloudinary credentials and encryption keys.
-      - key: CLOUDINARY_URL
-        sync: false
-      - key: PUBLIC_REGISTRATION_ENABLED
-        value: "false"
-      - key: SENTRY_DSN
-        sync: false
-      - key: TOTP_ENCRYPTION_KEY
-        sync: false
-      - key: APP_URL
-        sync: false
-      - key: FRONTEND_ORIGIN
-        sync: false
-      - key: GOOGLE_CLIENT_ID
-        sync: false
-      - key: GOOGLE_CLIENT_SECRET
-        sync: false
-      - key: GOOGLE_REDIRECT_URI
-        sync: false
-      - key: GOOGLE_TOKEN_ENCRYPTION_KEY
-        sync: false
-      - key: EMAIL_CREDENTIALS_ENCRYPTION_KEY
-        sync: false
-      - key: MICROSOFT_CLIENT_ID
-        sync: false
-      - key: MICROSOFT_CLIENT_SECRET
-        sync: false
-      - key: MICROSOFT_REDIRECT_URI
-        sync: false
-      - key: GMAIL_SENDING_ENABLED
-        value: "false"
+        value: local
+      - key: UPLOADS_DIRECTORY
+        value: /tmp/intervium-staging-uploads
       - key: EMAIL_SENDING_ENABLED
         value: "false"
-      - key: APP_ENV
-        value: staging
+      - key: GMAIL_SENDING_ENABLED
+        value: "false"
+      - key: PUBLIC_REGISTRATION_ENABLED
+        value: "false"
       - key: NEON_BACKUPS_CONFIRMED
         value: "false"

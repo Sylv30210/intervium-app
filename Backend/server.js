@@ -5,6 +5,9 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import * as Sentry from "@sentry/node";
+import { initializeStagingSafety, isStagingEnvironment } from "./config/staging-safety.js";
+
+initializeStagingSafety();
 
 import auth from "./routes/auth.js";
 import interventions from "./routes/interventions.js";
@@ -38,7 +41,7 @@ const allowedOrigins = (process.env.FRONTEND_ORIGIN ?? "")
     .map((origin) => origin.trim())
     .filter(Boolean);
 
-if (process.env.SENTRY_DSN) {
+if (process.env.SENTRY_DSN && !isStagingEnvironment()) {
     Sentry.init({ dsn: process.env.SENTRY_DSN, environment: process.env.APP_ENV || process.env.NODE_ENV, sendDefaultPii: false });
 }
 
@@ -202,7 +205,7 @@ app.use((error, req, res, _next) => {
     if (error?.message === "Origine non autorisée par CORS.") {
         return res.status(403).json({ error: "Origine non autorisée." });
     }
-    if (process.env.SENTRY_DSN) Sentry.captureException(error, { tags: { request_id: req.requestId } });
+    if (process.env.SENTRY_DSN && !isStagingEnvironment()) Sentry.captureException(error, { tags: { request_id: req.requestId } });
     console.error("Erreur serveur non gérée", { request_id: req.requestId, name: error?.name, code: error?.code });
     return res.status(500).json({ error: "Erreur interne du serveur.", request_id: req.requestId });
 });

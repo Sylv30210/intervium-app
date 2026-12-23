@@ -1,4 +1,7 @@
 import { createCipheriv, randomBytes } from "node:crypto";
+import { assertStagingBackupsDisabled } from "../config/staging-safety.js";
+
+assertStagingBackupsDisabled();
 import { mkdir, rm } from "node:fs/promises";
 import { createWriteStream } from "node:fs";
 import path from "node:path";

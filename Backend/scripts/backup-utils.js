@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { assertStagingBackupsDisabled } from "../config/staging-safety.js";
 
 export const BACKUP_MAGIC = Buffer.from("IVMBKP01");
 export const IV_LENGTH = 12;
@@ -13,6 +14,7 @@ export function backupKey() {
 }
 
 export function safeDatabaseUrl() {
+    assertStagingBackupsDisabled();
     const value = process.env.BACKUP_DATABASE_URL || process.env.DATABASE_URL || "";
     if (!value) throw new Error("BACKUP_DATABASE_URL ou DATABASE_URL est requise.");
     const parsed = new URL(value);

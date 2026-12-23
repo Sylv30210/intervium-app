@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import pool from "../config/database.js";
 import { decryptCredential, encryptCredential } from "./email-crypto.js";
+import { isStagingEnvironment } from "../config/staging-safety.js";
 
 const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
 
@@ -25,6 +26,7 @@ function config() {
 }
 
 export function googleConfigurationStatus() {
+    if (isStagingEnvironment()) return { enabled: false, flagEnabled: false, missing: ["OAUTH_DISABLED_IN_STAGING"] };
     const missing = [];
     if (!envValue("GOOGLE_CLIENT_ID")) missing.push("GOOGLE_CLIENT_ID");
     if (!envValue("GOOGLE_CLIENT_SECRET")) missing.push("GOOGLE_CLIENT_SECRET");
@@ -75,6 +77,7 @@ async function tokenRequest(params) {
 }
 
 export async function connectGoogleAccount({ code, userId, entrepriseId }) {
+    if (isStagingEnvironment()) throw new Error("OAUTH_DISABLED_IN_STAGING");
     const cfg = config();
     const tokens = await tokenRequest({ code, client_id: cfg.clientId, client_secret: cfg.clientSecret, redirect_uri: cfg.redirectUri, grant_type: "authorization_code" });
     if (!tokens.refresh_token) throw new Error("GOOGLE_REFRESH_TOKEN_MISSING");
@@ -112,6 +115,7 @@ export async function disconnectGoogle(user) {
 }
 
 export async function accessTokenFor(user) {
+    if (isStagingEnvironment()) throw new Error("OAUTH_DISABLED_IN_STAGING");
     const cfg = config();
     const result = await pool.query("SELECT refresh_token_chiffre FROM connexions_google WHERE utilisateur_id = $1 AND entreprise_id = $2", [user.id, user.entreprise_id]);
     if (!result.rowCount) throw new Error("GOOGLE_NOT_CONNECTED");
@@ -133,6 +137,7 @@ function mimeEmail({ from, to, cc = [], bcc = [], subject, text, html, attachmen
 }
 
 export async function sendGmailEmail({ user, to, cc, bcc, subject, text, html, attachments }) {
+    if (isStagingEnvironment()) throw new Error("OAUTH_DISABLED_IN_STAGING");
     const connection = await googleConnection(user);
     if (!connection) throw new Error("GOOGLE_NOT_CONNECTED");
     const accessToken = await accessTokenFor(user);

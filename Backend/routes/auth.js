@@ -1,3 +1,6 @@
+import { initializeStagingSafety } from "../config/staging-safety.js";
+
+initializeStagingSafety();
 import express from "express";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";

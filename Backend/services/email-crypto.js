@@ -1,3 +1,6 @@
+import { initializeStagingSafety } from "../config/staging-safety.js";
+
+initializeStagingSafety();
 import crypto from "node:crypto";
 
 const VERSION = "v1";

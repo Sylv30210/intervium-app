@@ -1,5 +1,9 @@
 import "dotenv/config";
 import pg from "pg";
+import { assertStagingDatabaseConfig, initializeStagingSafety } from "./staging-safety.js";
+
+initializeStagingSafety();
+assertStagingDatabaseConfig();
 
 const { Pool } = pg;
 
