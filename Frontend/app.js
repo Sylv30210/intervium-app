@@ -852,10 +852,11 @@ function renderPlanning() {
                 ? formatDate(event.date_intervention)
                 : new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" }).format(dateValue);
             const timeLabel = event.heure?.slice(0, 5) || "Heure à définir";
+            const statusText = statusLabel(event.statut);
             return `<button class="planning-mobile-event" type="button" data-edit-intervention="${event.id}" aria-label="Ouvrir l’intervention ${escapeHtml(event.titre)} pour ${escapeHtml(event.client_nom)} le ${escapeHtml(dateLabel)} à ${escapeHtml(timeLabel)}">
               <span class="planning-mobile-date"><strong>${escapeHtml(dateLabel)}</strong><span>${escapeHtml(timeLabel)}</span></span>
               <span class="planning-mobile-main"><strong>${escapeHtml(event.titre)}</strong><span>${escapeHtml(event.client_nom || "Client non renseigné")}</span></span>
-              <span class="badge planning-mobile-status">${escapeHtml(statusLabel(event.statut))}</span>
+              ${statusText ? `<span class="badge planning-mobile-status">${escapeHtml(statusText)}</span>` : ""}
             </button>`;
         }).join("")
         : `<div class="empty planning-mobile-empty">Aucune intervention prévue ce mois-ci.</div>`;
