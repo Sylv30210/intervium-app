@@ -76,6 +76,9 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         .expect(200);
     await enrolledAdmin.get("/api/auth/me").expect(200);
 
+    await request(app).post("/api/auth/login")
+        .send({ email: "admin-a@example.test", password })
+        .expect(401);
     const agent = request.agent(app);
     await agent.post("/api/auth/login").send({ email: "admin-a@example.test", password, totp_code: adminTotpCode }).expect(200);
 
