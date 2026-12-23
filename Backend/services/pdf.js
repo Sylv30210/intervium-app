@@ -5,6 +5,7 @@ import PDFDocument from "pdfkit";
 import sharp from "sharp";
 import emojiParserPackage from "twemoji-parser";
 import { UPLOADS_DIRECTORY } from "../config/cloud.js";
+import { readStoredImage } from "./storage.js";
 import { emailTemplateVariables, renderEmailTemplate } from "./email-template.js";
 
 const BLUE = "#1d4ed8";
@@ -257,14 +258,8 @@ async function localImage(url, convertWebp = false) {
         let buffer;
 
         if (parsedUrl.hostname === "res.cloudinary.com") {
-            const response = await fetch(parsedUrl, {
-                signal: AbortSignal.timeout(10_000),
-            });
-            if (!response.ok) return null;
-            const contentLength = Number(response.headers.get("content-length") || 0);
-            if (contentLength > 10 * 1024 * 1024) return null;
-            buffer = Buffer.from(await response.arrayBuffer());
-            if (buffer.length > 10 * 1024 * 1024) return null;
+            const image = await readStoredImage(parsedUrl.href);
+            buffer = image.buffer;
         } else {
             const pathname = parsedUrl.pathname;
             if (!pathname.startsWith("/uploads/")) return null;
