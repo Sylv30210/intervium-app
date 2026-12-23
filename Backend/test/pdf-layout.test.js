@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { allocatePhotosToSections, checkboxValueUsesCheckmark, contactLines, drawMixedText, interventionPdfFilename, pdfFieldLabelVisible, pdfFieldTitleBox, pdfFieldTitleStyle, pdfHalfWidthPlacement, pdfPhotoGridLayout, prepareEmojiAssets, renderPdfFooterText, reportTableCellValue, reportValue, signatureFrameLayout } from "../services/pdf.js";
+import { allocatePhotosToSections, checkboxValueUsesCheckmark, contactLines, drawMixedText, interventionPdfFilename, pdfFieldLabelVisible, pdfFieldTitleBox, pdfFieldTitleStyle, pdfHalfWidthPlacement, pdfPhotoGridLayout, prepareEmojiAssets, renderPdfFooterText, reportTableCellValue, reportTemplateFieldValue, reportValue, signatureFrameLayout } from "../services/pdf.js";
 
 test("un champ demi-largeur reste en demi-colonne même lorsqu’il est seul", () => {
     assert.deepEqual(pdfHalfWidthPlacement({ type: "address", width: "half" }, null), {
@@ -29,6 +29,21 @@ test("les tableaux restent en pleine largeur pour préserver leur lisibilité", 
         usesHalfWidth: false,
         pairsWithNext: false,
     });
+});
+
+test("les nouveaux blocs automatiques respectent la demi-largeur du PDF", () => {
+    assert.deepEqual(
+        pdfHalfWidthPlacement({ type: "scheduled_date", width: "half" }, { type: "planned_object", width: "half" }),
+        { usesHalfWidth: true, pairsWithNext: true },
+    );
+    assert.equal(pdfHalfWidthPlacement({ type: "site_address", width: "half" }, null).usesHalfWidth, true);
+});
+
+test("la date du modèle est renseignée même si aucune valeur n’a été enregistrée", () => {
+    const now = new Date(2026, 11, 23, 12);
+    assert.equal(reportTemplateFieldValue({ type: "date", key: "date_visite" }, {}, {}, now), "2026-12-23");
+    assert.equal(reportTemplateFieldValue({ type: "scheduled_date", key: "date_planifiee" }, {}, { date_intervention: "2026-12-19" }, now), "2026-12-19");
+    assert.equal(reportTemplateFieldValue({ type: "date", key: "date_visite" }, { date_visite: "2026-12-20" }, {}, now), "2026-12-20");
 });
 
 test("un titre de signature décoché reste masqué dans le PDF", () => {
