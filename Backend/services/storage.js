@@ -85,6 +85,9 @@ export function cloudinaryAssetReference(publicUrl) {
     try {
         const url = new URL(publicUrl);
         if (url.hostname !== "res.cloudinary.com") return null;
+        const cloudName = url.pathname.split("/")[1];
+        const configuredCloudName = cloudinary.config().cloud_name;
+        if (configuredCloudName && cloudName !== configuredCloudName) return null;
         const match = url.pathname.match(
             /^\/[^/]+\/image\/(upload|private|authenticated)\/(?:s--[^/]+--\/)?(?:v[0-9]+\/)?(.+)$/
         );
