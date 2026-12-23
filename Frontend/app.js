@@ -755,17 +755,36 @@ function serverSearch(view) {
     return `<div class="table-tools"><label class="sr-only" for="server-search-${view}">Filtrer cette liste</label><input id="server-search-${view}" data-server-search="${view}" type="search" placeholder="Filtrer cette liste…" value="${escapeHtml(state.query)}"><label class="sr-only" for="server-sort-${view}">Trier par</label><select id="server-sort-${view}" data-server-sort="${view}">${sortOptions.map(([value, label]) => `<option value="${value}" ${state.sort === value ? "selected" : ""}>Trier par ${label}</option>`).join("")}</select><label class="sr-only" for="server-direction-${view}">Ordre du tri</label><select id="server-direction-${view}" data-server-direction="${view}"><option value="asc" ${state.direction === "asc" ? "selected" : ""}>Ordre croissant</option><option value="desc" ${state.direction === "desc" ? "selected" : ""}>Ordre décroissant</option></select><button class="secondary" data-server-search-reset="${view}" type="button">Réinitialiser</button></div>`;
 }
 
+function setCollectionLoading(view, loading) {
+    const region = document.getElementById("view");
+    if (!region || currentView !== view) return;
+    region.setAttribute("aria-busy", String(loading));
+    region.querySelector(".collection-loading")?.remove();
+    if (!loading) return;
+    const overlay = document.createElement("div");
+    overlay.className = "collection-loading";
+    overlay.setAttribute("role", "status");
+    overlay.setAttribute("aria-live", "polite");
+    overlay.innerHTML = `<span class="sr-only">Actualisation de la liste en cours</span><div class="collection-loading-rows" aria-hidden="true">${Array.from({ length: 5 }, (_, index) => `<div class="collection-loading-row"><span class="collection-skeleton collection-skeleton-short"></span><span class="collection-skeleton"></span><span class="collection-skeleton collection-skeleton-medium"></span><span class="collection-skeleton collection-skeleton-small"></span></div>`).join("")}</div>`;
+    region.append(overlay);
+}
+
 async function loadCollectionPage(view, page) {
     const state = collectionPages[view];
     if (!state) return;
     const requestId = ++state.requestId;
-    const result = await api(collectionPageUrl(view, { page, limit: state.limit, query: state.query, sort: state.sort, direction: state.direction }));
-    if (requestId !== state.requestId) return;
-    if (view === "interventions") interventions = result.items;
-    if (view === "clients") clients = result.items;
-    if (view === "equipements") equipements = result.items;
-    Object.assign(state, result);
-    renderMain(view);
+    setCollectionLoading(view, true);
+    try {
+        const result = await api(collectionPageUrl(view, { page, limit: state.limit, query: state.query, sort: state.sort, direction: state.direction }));
+        if (requestId !== state.requestId) return;
+        if (view === "interventions") interventions = result.items;
+        if (view === "clients") clients = result.items;
+        if (view === "equipements") equipements = result.items;
+        Object.assign(state, result);
+        renderMain(view);
+    } finally {
+        if (requestId === state.requestId) setCollectionLoading(view, false);
+    }
 }
 
 function bindServerPagination() {
