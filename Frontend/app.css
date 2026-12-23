@@ -297,3 +297,12 @@ html[data-theme="dark"] .upload-progress-track,html.theme-dark .upload-progress-
 html[data-theme="dark"] .upload-progress-label,html.theme-dark .upload-progress-label{color:#bfdbfe}
 html[data-theme="glass"] .upload-progress,html.theme-glass .upload-progress{background:rgba(219,234,254,.35);border-color:rgba(96,165,250,.4)}
 @media(prefers-reduced-motion:reduce){.upload-progress-bar{transition:none}}
+
+
+/* États de chargement des actions */
+button.is-loading{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:wait;opacity:.82;transform:none!important;filter:none!important}
+button.is-loading .spinner{flex:0 0 auto}
+.loading-action-label{font-size:inherit}
+button[aria-busy="true"]:focus-visible{outline:3px solid rgba(37,99,235,.42);outline-offset:3px}
+@media(max-width:768px){button.is-loading{min-height:44px}}
+@media(prefers-reduced-motion:reduce){button.is-loading .spinner{animation:none;border-right-color:currentColor;opacity:.8}}
