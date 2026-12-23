@@ -47,6 +47,12 @@ test("staging rejects Neon hosts and database names that do not identify test da
     productionName.MIGRATION_DATABASE_URL = productionName.DATABASE_URL;
     assert.throws(() => assertStagingDatabaseConfig(productionName), /STAGING_DATABASE_NAME_MUST_BE_TEST/);
 });
+test("staging requires app and migration URLs to target the same host, port and database", () => {
+    const env = valid();
+    env.STAGING_DATABASE_ALLOWED_HOSTS = "staging-db.internal,other-db.internal";
+    env.MIGRATION_DATABASE_URL = "postgresql://migrator:secret@other-db.internal:5432/intervium_validation";
+    assert.throws(() => assertStagingDatabaseConfig(env), /STAGING_DATABASE_TARGET_MISMATCH/);
+});
 test("staging rejects DB_* fallbacks that could bypass URL validation", () => {
     const env = valid(); env.DB_HOST = "production-db.example";
     assert.throws(() => assertStagingDatabaseConfig(env), /STAGING_DB_FALLBACK_FORBIDDEN/);
