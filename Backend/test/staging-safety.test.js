@@ -16,7 +16,7 @@ const valid = () => ({
     STAGING_TOTP_ENCRYPTION_KEY: "t".repeat(48),
     STAGING_EMAIL_CREDENTIALS_ENCRYPTION_KEY: "e".repeat(48),
     STORAGE_DRIVER: "local", EMAIL_SENDING_ENABLED: "false",
-    GMAIL_SENDING_ENABLED: "false", PORT: "5000",
+    GMAIL_SENDING_ENABLED: "false", NEON_BACKUPS_CONFIRMED: "false", PORT: "5000",
 });
 
 test("staging requires both PostgreSQL URLs", () => {
