@@ -76,6 +76,16 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
     await supportAgent.delete("/api/auth/support-session").expect(204);
     await supportAgent.get("/api/auth/me").expect(200);
 
+    const secondAdminAgent = request.agent(app);
+    await secondAdminAgent.post("/api/auth/login")
+        .send({ email: "admin-a@example.test", password, totp_code: await generate({ secret: adminTotpSecret }) })
+        .expect(200);
+    const activeSessions = await agent.get("/api/auth/sessions").expect(200);
+    const otherAdminSession = activeSessions.body.sessions.find((session) => !session.current);
+    assert.ok(otherAdminSession);
+    await agent.delete(`/api/auth/sessions/${otherAdminSession.id}`).expect(204);
+    await secondAdminAgent.get("/api/auth/me").expect(401);
+
     const today = await pool.query("SELECT CURRENT_DATE::TEXT AS date");
     const reportYear = today.rows[0].date.slice(0, 4);
     await pool.query(
