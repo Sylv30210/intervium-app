@@ -213,8 +213,8 @@ html.theme-glass .settings-sidebar button.active{background:#2563eb;color:#fff;b
   .dashboard-panel-head p{font-size:11px;line-height:1.35}
   .dashboard-view-all{min-height:34px;padding:6px 5px;font-size:11px}
   .dashboard-list{gap:7px}
-  .dashboard-list-item{grid-template-columns:62px minmax(0,1fr) auto;gap:8px;padding:10px;border-radius:11px}
-  .dashboard-date{grid-row:1 / span 2;align-self:start;padding-top:2px;font-size:10px}
+  .dashboard-list-item{grid-template-columns:104px minmax(0,1fr) auto;gap:12px;padding:10px;border-radius:11px}
+  .dashboard-date{grid-row:1 / span 2;align-self:start;min-width:0;padding:6px 8px;font-size:10px;flex-shrink:0}
   .dashboard-date strong{font-size:10px;line-height:1.25}
   .dashboard-date span{font-size:10px}
   .dashboard-item-main{grid-column:2 / 4;grid-row:1}
