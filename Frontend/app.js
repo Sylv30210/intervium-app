@@ -151,6 +151,7 @@ async function initApp() {
         await loadAllData();
         navigateTo(viewFromLocation(), true);
         if (!currentUser.onboarding_completed) setTimeout(() => startOnboarding(), 250);
+        else setTimeout(() => showWhatsNewIfNeeded(), 450);
     } catch (error) {
         if (!navigator.onLine || /connexion|serveur inaccessible/i.test(error.message)) {
             showOfflineScreen(error.message);
@@ -1288,6 +1289,7 @@ async function saveOnboardingCompleted() {
         await api("/auth/onboarding", { method: "PUT", body: JSON.stringify({ completed: true }) });
         currentUser.onboarding_completed = true;
         closeOnboarding();
+        setTimeout(() => showWhatsNewIfNeeded(), 350);
     } catch (error) { toast(error.message, true); }
 }
 
@@ -1461,6 +1463,59 @@ function openSmtpConnection(existing = null) {
     form.addEventListener("submit",async(event)=>{ event.preventDefault(); const button=form.querySelector('button[type="submit"]'); await withBusy(button,async()=>{ try { const values=Object.fromEntries(new FormData(form)); values.smtp_port=Number(values.smtp_port); values.smtp_auth_required=form.elements.smtp_auth_required.checked; await api(existing?`/email-connections/${existing.id}`:"/email-connections/smtp",{method:existing?"PUT":"POST",body:JSON.stringify(values)}); emailMailStatus=await api("/email-connections"); closeModal(); openSettings(); toast("Compte e-mail enregistré. Testez maintenant la connexion."); } catch(error){ toast(error.message,true); } }); });
 }
 
+const WHATS_NEW_RELEASE = "2026-12-23";
+
+function whatsNewStorageKey() {
+    return `intervium_whats_new_seen:${appVersion}:${WHATS_NEW_RELEASE}`;
+}
+
+function showWhatsNewIfNeeded() {
+    try {
+        if (localStorage.getItem(whatsNewStorageKey()) === "1") return;
+    } catch {}
+    showWhatsNew();
+}
+
+function showWhatsNew({ returnToSettings = false } = {}) {
+    const content = `
+      <div class="whats-new">
+        <p class="whats-new-intro">Intervium évolue ! Voici ce qui a changé depuis votre dernière visite.</p>
+        <section class="whats-new-item">
+          <span class="whats-new-icon" aria-hidden="true">${icon("documents")}</span>
+          <div><strong>Des rapports plus complets</strong><p>Les modèles peuvent maintenant intégrer l’objet de l’intervention, l’adresse du chantier et la date prévue. Les champs laissés vides restent propres dans le PDF et les blocs vides permettent d’ajuster la mise en page.</p></div>
+        </section>
+        <section class="whats-new-item">
+          <span class="whats-new-icon" aria-hidden="true">${icon("history")}</span>
+          <div><strong>Un historique partagé</strong><p>Les techniciens peuvent consulter les rapports de toute l’entreprise. Les rapports sont chargés à la demande lorsqu’on les ouvre depuis l’historique.</p></div>
+        </section>
+        <section class="whats-new-item">
+          <span class="whats-new-icon" aria-hidden="true">${icon("check")}</span>
+          <div><strong>Des rapports protégés après envoi</strong><p>Un rapport envoyé par e-mail au client est automatiquement verrouillé. Seul un administrateur peut le déverrouiller.</p></div>
+        </section>
+        <section class="whats-new-item">
+          <span class="whats-new-icon" aria-hidden="true">${icon("team")}</span>
+          <div><strong>Des droits réglables par technicien</strong><p>L’administrateur peut choisir individuellement qui peut créer, modifier, supprimer ou envoyer des rapports, et définir si ces actions concernent uniquement ses rapports ou ceux de l’entreprise.</p></div>
+        </section>
+        <section class="whats-new-item">
+          <span class="whats-new-icon" aria-hidden="true">${icon("settings")}</span>
+          <div><strong>Des paramètres mieux organisés</strong><p>Les réglages PDF et les paramètres d’envoi des rapports disposent maintenant de leurs propres rubriques.</p></div>
+        </section>
+        <section class="whats-new-item">
+          <span class="whats-new-icon" aria-hidden="true">${icon("home")}</span>
+          <div><strong>Une expérience mobile améliorée</strong><p>Le tableau de bord et les boutons s’adaptent mieux aux petits écrans. Le tutoriel a également été corrigé.</p></div>
+        </section>
+        <p class="whats-new-version">Intervium · Version ${escapeHtml(appVersion)}</p>
+        <div class="actions whats-new-actions">
+          ${returnToSettings ? '<button class="secondary" id="whats-new-back" type="button">Retour aux paramètres</button>' : ""}
+          <button class="primary" id="whats-new-close" type="button">C’est compris</button>
+        </div>
+      </div>`;
+    modal("Quoi de neuf dans Intervium ?", content, { trackDirty: false });
+    try { localStorage.setItem(whatsNewStorageKey(), "1"); } catch {}
+    document.getElementById("whats-new-close")?.addEventListener("click", closeModal);
+    document.getElementById("whats-new-back")?.addEventListener("click", openSettings);
+}
+
 function openSettings() {
     const activeTheme = document.documentElement.dataset.theme || "classic";
     const reportSettings = currentEntreprise?.report_settings || {};
@@ -1547,9 +1602,11 @@ function openSettings() {
         ${companySettings}
         ${currentUser.role === "ADMIN" ? '<section class="settings-intro" data-settings-section="admin"><strong>État du service</strong><p>Consultez l’usage de la base, du stockage et la version serveur.</p><button class="secondary wide" id="open-admin-status" type="button">Afficher l’état interne</button></section>' : ""}
         ${accountDeletionSettings}
-        <section class="settings-intro" data-settings-section="about" aria-labelledby="about-intervium"><strong id="about-intervium">À propos</strong><p>Intervium — gestion des interventions, rapports et documents métier.</p><p class="muted">Version ${escapeHtml(appVersion)} · Conçu par Sylvain Lecoeuvre</p></section>
+        <section class="settings-intro" data-settings-section="about" aria-labelledby="about-intervium"><strong id="about-intervium">À propos</strong><p>Intervium — gestion des interventions, rapports et documents métier.</p><p class="muted">Version ${escapeHtml(appVersion)} · Conçu par Sylvain Lecoeuvre</p><button class="secondary wide" id="review-whats-new" type="button">Voir les nouveautés</button></section>
     `);
     organizeSettingsModal();
+
+    document.getElementById("review-whats-new")?.addEventListener("click", () => showWhatsNew({ returnToSettings: true }));
 
     document.querySelectorAll('input[name="visual-theme"]').forEach((input) => input.addEventListener("change", (event) => {
         const theme = setTheme(event.target.value);
