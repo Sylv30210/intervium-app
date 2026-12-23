@@ -15,7 +15,7 @@ function parseCloudinaryUrl(value) {
     try {
         const url = new URL(value);
         if (url.hostname !== "res.cloudinary.com") return null;
-        const match = url.pathname.match(/^\/([^/]+)\/image\/(upload|private|authenticated)\/(?:v\d+\/)?(.+)$/);
+        const match = url.pathname.match(/^\/([^/]+)\/image\/(upload|private|authenticated)\/(?:s--[^/]+--\/)?(?:v\d+\/)?(.+)$/);
         if (!match) return null;
         const cloudName = match[1];
         const assetPath = decodeURIComponent(match[3]);
