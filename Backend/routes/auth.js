@@ -578,7 +578,7 @@ router.patch("/users/:id", verifyToken, requireRole(["ADMIN"]), async (req, res)
     const nom = typeof req.body.nom === "string" ? req.body.nom.trim().slice(0, 100) : undefined;
     const password = typeof req.body.password === "string" ? req.body.password : undefined;
     const permissions = req.body.permissions;
-    const permissionKeys = ["create_reports", "view_all_reports", "view_all_clients", "view_all_equipment", "edit_own_reports", "edit_all_reports", "delete_reports", "delete_all_reports", "send_reports", "send_all_reports"];
+    const permissionKeys = ["create_reports", "view_all_reports", "create_clients", "edit_clients", "create_equipment", "edit_equipment", "edit_own_reports", "edit_all_reports", "delete_reports", "delete_all_reports", "send_reports", "send_all_reports"];
     if (permissions !== undefined && (!permissions || typeof permissions !== "object" || Array.isArray(permissions) || Object.keys(permissions).some((key) => !permissionKeys.includes(key)) || permissionKeys.some((key) => typeof permissions[key] !== "boolean"))) return res.status(400).json({ error: "Autorisations technicien invalides." });
     if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: "Identifiant technicien invalide." });
     if (nom !== undefined && !nom) return res.status(400).json({ error: "Le nom du technicien est requis." });
