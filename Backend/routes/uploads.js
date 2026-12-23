@@ -101,7 +101,7 @@ async function sendStoredImage(res, publicUrl) {
 
 const readableInterventionMediaCondition = `(
     $3 IN ('ADMIN', 'SUPER_DEVELOPPEUR')
-    OR ($3 = 'TECHNICIEN' AND i.technicien_id = $4)
+    OR ($3 = 'TECHNICIEN')
     OR ($3 = 'CLIENT' AND c.utilisateur_id = $4)
 )`;
 
@@ -390,6 +390,10 @@ router.patch("/photo/:id/rotation", verifyToken, async (req, res) => {
         return res.status(400).json({ error: "Rotation invalide." });
     }
     try {
+        const permissionResult = req.user.role === "TECHNICIEN"
+            ? await pool.query("SELECT permissions FROM utilisateurs WHERE id = $1 AND entreprise_id = $2", [req.user.id, req.user.entreprise_id])
+            : { rows: [] };
+        const permissions = permissionResult.rows[0]?.permissions || {};
         const result = await pool.query(
             `UPDATE photos p SET rotation = $1
              FROM interventions i
@@ -398,7 +402,7 @@ router.patch("/photo/:id/rotation", verifyToken, async (req, res) => {
                AND i.report_locked_at IS NULL
                AND ($4 = 'ADMIN' OR ($4 = 'TECHNICIEN' AND ((i.technicien_id = $5 AND $6::boolean) OR $7::boolean)))
              RETURNING p.id, p.url, p.rotation`,
-            [rotation, photoId, req.user.entreprise_id, req.user.role, req.user.id, req.user.role === "TECHNICIEN" ? (await pool.query("SELECT permissions->>'edit_own_reports' AS own, permissions->>'edit_all_reports' AS all_reports FROM utilisateurs WHERE id=$1 AND entreprise_id=$2", [req.user.id, req.user.entreprise_id])).rows[0]?.own === "true" : false, req.user.role === "TECHNICIEN" ? (await pool.query("SELECT permissions->>'edit_all_reports' AS all_reports FROM utilisateurs WHERE id=$1 AND entreprise_id=$2", [req.user.id, req.user.entreprise_id])).rows[0]?.all_reports === "true" : false]
+            [rotation, photoId, req.user.entreprise_id, req.user.role, req.user.id, permissions.edit_own_reports === true, permissions.edit_all_reports === true]
         );
         if (!result.rowCount) return res.status(404).json({ error: "Photo introuvable." });
         return res.json({ photo: result.rows[0] });
