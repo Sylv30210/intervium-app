@@ -648,7 +648,7 @@ function bindMobileNavigationReorder() {
 }
 function adminButtonFor(view) {
     const canAdd = currentUser.role === "ADMIN" ||
-        (currentUser.role === "TECHNICIEN" && ["interventions", "planning"].includes(view));
+        (currentUser.role === "TECHNICIEN" && currentUser.permissions?.create_reports === true && ["interventions", "planning"].includes(view));
     if (!canAdd || view === "dashboard") return "";
     if (view === "modeles" && currentUser.role !== "ADMIN") return "";
     return `<button class="primary" id="add-${view}">${icon("plus")} Ajouter</button>`;
@@ -2601,6 +2601,7 @@ async function loadCreationOptions() {
 }
 
 async function openNewIntervention(source = null) {
+    if (currentUser.role === "TECHNICIEN" && currentUser.permissions?.create_reports !== true) return toast("Vous n’êtes pas autorisé à créer des rapports.", true);
     await loadCreationOptions();
     if (!creationClients.length) return toast("Aucun client disponible. Contactez un administrateur.", true);
     let siteAddressManuallyEdited = false;
@@ -2922,6 +2923,19 @@ async function openIntervention(id) {
         return;
     }
 
+    if (currentUser.role === "TECHNICIEN") {
+        const permissions = currentUser.permissions || {};
+        const own = Number(item.technicien_id) === Number(currentUser.id);
+        const canEdit = own ? permissions.edit_own_reports === true : permissions.edit_all_reports === true;
+        if (!canEdit) {
+            modal("Rapport", `${reportNavigation(neighbors)}<p><strong>${escapeHtml(item.titre)}</strong><br><span class="muted">${escapeHtml(item.client_nom)} · ${formatDate(item.date_intervention)}</span></p><div class="field"><label>Description</label><p>${escapeHtml(item.description || "Aucune description.")}</p></div><div class="field"><label>Compte-rendu</label><p>${escapeHtml(item.compte_rendu || "Compte-rendu non disponible.")}</p></div>${reportDataSummary(item)}${mediaGallery(item)}${pdfButton(item)}${emailButton(item)}`);
+            bindReportNavigation();
+            bindPdfDownload();
+            bindReportEmail(item);
+            return;
+        }
+    }
+
     if (currentUser.role === "CLIENT") {
         modal("Rapport", `${reportNavigation(neighbors)}<p><strong>${escapeHtml(item.titre)}</strong><br><span class="muted">${escapeHtml(item.client_nom)} · ${formatDate(item.date_intervention)}</span></p><div class="field"><label>Description</label><p>${escapeHtml(item.description || "Aucune description.")}</p></div><div class="field"><label>Compte-rendu</label><p>${escapeHtml(item.compte_rendu || "Compte-rendu non disponible.")}</p></div>${reportDataSummary(item)}${mediaGallery(item)}${pdfButton(item)}`);
         bindReportNavigation();
@@ -2948,7 +2962,7 @@ async function openIntervention(id) {
     modal("Rapport d’intervention", `<form id="edit-intervention-form" data-intervention-id="${item.id}">
       ${reportNavigation(neighbors)}
       <p><strong>${escapeHtml(item.titre)}</strong><br><span class="muted">${escapeHtml(item.client_nom)} · ${formatDate(item.date_intervention)}</span></p>
-      <button class="secondary wide" id="create-similar-intervention" type="button">${icon("plus")} Créer une intervention similaire</button>
+      ${currentUser.role !== "TECHNICIEN" || currentUser.permissions?.create_reports === true ? `<button class="secondary wide" id="create-similar-intervention" type="button">${icon("plus")} Créer une intervention similaire</button>` : ""}
       ${adminFields}
       ${currentUser.role === "ADMIN" ? "" : siteAddressField}
       <input type="hidden" name="statut" value="${escapeHtml(item.statut || "TERMINEE")}">
@@ -3278,7 +3292,7 @@ async function openPhotoAnnotator(item, photo) {
     }
 }
 function pdfButton(item, usePhotoSelection = false) { return `<p><button class="primary wide" data-download-pdf="${item.id}" ${usePhotoSelection ? "data-use-photo-selection" : ""}>${icon("download")} Exporter le rapport en PDF</button></p>`; }
-function emailButton(item) { const connection=emailMailStatus.connections.find((entry)=>entry.status==="ACTIVE"); return connection ? `<p><button class="secondary wide" type="button" data-email-report="${item.id}">✉ Envoyer avec ${escapeHtml(connection.email)}</button></p>` : ""; }
+function emailButton(item) { const permissions = currentUser.permissions || {}; const own = Number(item.technicien_id) === Number(currentUser.id); const allowed = currentUser.role === "ADMIN" || (currentUser.role === "TECHNICIEN" && permissions.send_reports === true && (own || permissions.send_all_reports === true)); if (!allowed) return ""; const connection=emailMailStatus.connections.find((entry)=>entry.status==="ACTIVE"); return connection ? `<p><button class="secondary wide" type="button" data-email-report="${item.id}">✉ Envoyer avec ${escapeHtml(connection.email)}</button></p>` : ""; }
 
 function bindReportEmail(item) {
     document.querySelector(`[data-email-report="${item.id}"]`)?.addEventListener("click", () => openReportEmail(item));
