@@ -903,9 +903,9 @@ router.put("/:id", async (req, res) => {
         values.push(req.user.entreprise_id);
         const tenantParameter = values.length;
         let ownershipClause = "";
-        if (req.user.role === "TECHNICIEN") {
+        if (req.user.role === "TECHNICIEN" && permissions.edit_all_reports !== true) {
             values.push(req.user.id);
-            ownershipClause = `AND technicien_id = $${values.length}`;
+            ownershipClause = `AND technicien_id = ${values.length}`;
         }
         let versionClause = "";
         if (expectedVersion !== null) {
@@ -918,6 +918,7 @@ router.put("/:id", async (req, res) => {
              SET ${assignments.join(", ")}, updated_at = NOW()
              WHERE id = $${idParameter}
                AND entreprise_id = $${tenantParameter}
+               AND report_locked_at IS NULL
                ${ownershipClause} ${versionClause}
              RETURNING *`,
             values
