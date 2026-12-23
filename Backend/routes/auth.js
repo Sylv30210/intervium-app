@@ -342,8 +342,8 @@ router.post("/totp/setup", authRateLimit, async (req, res) => {
 
 router.post("/totp/confirm", authRateLimit, async (req, res) => {
     const token = typeof req.body.setup_token === "string" ? req.body.setup_token : "";
-    const code = typeof req.body.code === "string" ? req.body.code.replace(/\\s/g, "") : "";
-    if (token.length < 40 || !/^\\d{6}$/.test(code)) return res.status(400).json({ error: "Code ou demande de configuration invalide." });
+    const code = typeof req.body.code === "string" ? req.body.code.replace(/\s/g, "") : "";
+    if (token.length < 40 || !/^\d{6}$/.test(code)) return res.status(400).json({ error: "Code ou demande de configuration invalide." });
     try {
         const result = await pool.query(
             `SELECT id, totp_pending_secret_chiffre
