@@ -32,6 +32,32 @@ function parseCloudinaryUrl(value) {
     }
 }
 
+function collectCloudinaryStrings(value, output = []) {
+    if (typeof value === "string") {
+        if (value.startsWith("https://res.cloudinary.com/")) output.push(value);
+        return output;
+    }
+    if (Array.isArray(value)) {
+        for (const item of value) collectCloudinaryStrings(item, output);
+        return output;
+    }
+    if (value && typeof value === "object") {
+        for (const item of Object.values(value)) collectCloudinaryStrings(item, output);
+    }
+    return output;
+}
+
+function replaceCloudinaryStrings(value, resolveUrl) {
+    if (typeof value === "string") {
+        return value.startsWith("https://res.cloudinary.com/") ? resolveUrl(value) : value;
+    }
+    if (Array.isArray(value)) return value.map((item) => replaceCloudinaryStrings(item, resolveUrl));
+    if (value && typeof value === "object") {
+        return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, replaceCloudinaryStrings(item, resolveUrl)]));
+    }
+    return value;
+}
+
 async function listAssets(type) {
     const resources = [];
     let nextCursor;
@@ -73,6 +99,18 @@ async function main() {
         }
         return { ...row, parsed };
     });
+    const reportRowsResult = await pool.query(
+        "SELECT id, donnees_rapport FROM interventions WHERE donnees_rapport::text LIKE '%https://res.cloudinary.com/%'"
+    );
+    const reportRows = reportRowsResult.rows;
+    const reportReferences = reportRows.flatMap((row) => collectCloudinaryStrings(row.donnees_rapport).map((stored_url) => {
+        const parsed = parseCloudinaryUrl(stored_url);
+        if (!parsed || parsed.cloudName !== cloudName) {
+            throw new Error(`Une URL Cloudinary dans le rapport ${row.id} ne correspond pas au compte configuré. Migration annulée.`);
+        }
+        return { table_name: "interventions_json", row_id: row.id, stored_url, parsed };
+    }));
+    references.push(...reportReferences);
 
     const [uploads, privateAssets, authenticatedAssets] = await Promise.all([
         listAssets("upload"),
@@ -113,7 +151,7 @@ async function main() {
 
     console.log(`Compte Cloudinary : ${cloudName}`);
     console.log(`Médias à migrer : ${plans.filter((plan) => !plan.alreadyMigrated).length}`);
-    console.log(`Références en base à mettre à jour : ${references.length}`);
+    console.log(`Références en base à mettre à jour : ${references.length} (dont ${reportReferences.length} dans les modèles JSON des rapports)`);
     console.log(`Médias déjà authentifiés : ${authenticatedAssets.length}`);
     if (!APPLY) {
         console.log("Simulation uniquement. Relancer avec --apply pour appliquer la migration.");
@@ -144,19 +182,35 @@ async function main() {
     const client = await pool.connect();
     try {
         await client.query("BEGIN");
+        const resolveAuthenticatedUrl = (storedUrl) => {
+            const parsed = parseCloudinaryUrl(storedUrl);
+            const targetId = targetForReference(parsed);
+            return migratedUrls.get(targetId)
+                || authenticatedById.get(targetId)?.secure_url
+                || cloudinary.url(targetId, {
+                    secure: true,
+                    resource_type: "image",
+                    type: "authenticated",
+                    format: parsed.format,
+                });
+        };
         for (const row of references) {
-            const targetId = targetForReference(row.parsed);
-            const newUrl = migratedUrls.get(targetId) || cloudinary.url(targetId, {
-                secure: true,
-                resource_type: "image",
-                type: "authenticated",
-                format: row.parsed.format,
-            });
+            if (row.table_name === "interventions_json") continue;
+            const newUrl = resolveAuthenticatedUrl(row.stored_url);
             const column = TABLE_COLUMNS[row.table_name];
             await client.query(
                 `UPDATE ${row.table_name} SET ${column} = $1 WHERE ${column} = $2`,
                 [newUrl, row.stored_url]
             );
+        }
+        for (const row of reportRows) {
+            const rewritten = replaceCloudinaryStrings(row.donnees_rapport, resolveAuthenticatedUrl);
+            if (JSON.stringify(rewritten) !== JSON.stringify(row.donnees_rapport)) {
+                await client.query(
+                    "UPDATE interventions SET donnees_rapport = $1::jsonb WHERE id = $2",
+                    [JSON.stringify(rewritten), row.id]
+                );
+            }
         }
         await client.query("COMMIT");
     } catch (error) {
