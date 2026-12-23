@@ -108,7 +108,7 @@ export async function verifyToken(req, res, next) {
             return res.status(401).json({ error: "Ancienne session expirée. Veuillez vous reconnecter." });
         }
         const result = await pool.query(
-            `SELECT id, entreprise_id, role, nom, conditions_version, session_version, totp_active
+            `SELECT id, entreprise_id, role, nom, conditions_version, session_version, totp_active, totp_secret_chiffre
              FROM utilisateurs
              WHERE id = $1 AND actif = TRUE
                AND entreprise_id = $2`,
@@ -121,7 +121,8 @@ export async function verifyToken(req, res, next) {
         if (Number(activeUser.session_version ?? 0) !== sessionUser.session_version) {
             return res.status(401).json({ error: "Session révoquée. Veuillez vous reconnecter." });
         }
-        if (["ADMIN", "SUPER_DEVELOPPEUR"].includes(activeUser.role) && activeUser.totp_active !== true) {
+        if (["ADMIN", "SUPER_DEVELOPPEUR"].includes(activeUser.role)
+            && (activeUser.totp_active !== true || !activeUser.totp_secret_chiffre)) {
             return res.status(401).json({ error: "La double authentification doit être configurée avant de continuer.", code: "MFA_SETUP_REQUIRED" });
         }
         if (sessionUser.session_id) {
