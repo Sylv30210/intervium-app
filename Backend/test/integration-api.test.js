@@ -186,6 +186,12 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(confirmedReportUpdate.status, 200);
         assert.equal(confirmedReportUpdate.action.status, "EXECUTED");
 
+        const pdfExportAction = await runAiTool("export_report_pdf", { id: Number(reportAction.result.id) }, {
+            ...aiContext, toolCallId: "integration-ai-export-pdf",
+        });
+        assert.equal(pdfExportAction.action_completed, true);
+        assert.equal(pdfExportAction.result.download_path, `/api/interventions/${Number(reportAction.result.id)}/pdf`);
+
         await pool.query("UPDATE interventions SET report_locked_at=NOW() WHERE id=$1", [Number(reportAction.result.id)]);
         const lockedReportUpdate = await runAiTool("update_report", {
             id: Number(reportAction.result.id), compte_rendu: "Cette modification ne doit pas passer.",
