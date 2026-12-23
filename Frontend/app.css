@@ -637,3 +637,20 @@ html[data-theme="dark"] .badge.off,html.theme-dark .badge.off{background:var(--c
   .report-table.mode-table table{min-width:540px}
   .report-table.mode-detailed table{min-width:600px}
 }
+
+
+/* Topbar actions: stable alignment and unclipped notification badge */
+.topbar{gap:16px;min-width:0}
+.topbar>div:first-child{min-width:0;flex:1 1 auto}
+.topbar-actions{flex:0 0 auto;gap:10px;min-width:0;overflow:visible}
+.topbar-actions>button{flex:0 0 auto}
+.notification-button{overflow:visible;isolation:isolate}
+.notification-count{top:-4px;right:-4px;z-index:2;min-width:20px;min-height:20px;line-height:20px;pointer-events:none}
+@media(max-width:768px){
+  .topbar{align-items:center;column-gap:12px;row-gap:10px}
+  .topbar>div:first-child{flex:1 1 140px}
+  .topbar-actions{flex:0 1 auto;gap:8px;overflow:visible}
+  .topbar-actions>button{flex:0 0 44px;width:44px;min-width:44px;height:44px}
+  .topbar-actions>.primary{flex:0 1 auto;width:auto;min-width:96px;min-height:44px;padding-inline:12px;white-space:nowrap}
+}
+@media(prefers-reduced-motion:reduce){.topbar-actions>button{transition:none}}
