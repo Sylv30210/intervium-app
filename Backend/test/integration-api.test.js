@@ -232,6 +232,20 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(emailPendingAction.confirmation_required, true);
         assert.match(emailPendingAction.target, /client@example.test/);
         await agent.post(`/api/ai/actions/${emailPendingAction.action_id}/reject`).send({}).expect(200);
+
+        await agent.put("/api/ai/settings").send({
+            mode: "ask_each",
+            category_permissions: { clients: true, equipements: true, interventions: true, modeles: true, documents: true, equipe: true, parametres: true },
+        }).expect(200);
+        const staleAction = await runAiTool("create_client", { nom: "Action IA expirée" }, {
+            ...aiContext, toolCallId: "integration-ai-expired-confirmation",
+        });
+        assert.equal(staleAction.confirmation_required, true);
+        await pool.query("UPDATE ai_actions SET created_at=NOW()-INTERVAL '16 minutes' WHERE id=$1", [staleAction.action_id]);
+        const expiredConfirmation = await confirmAiAction(staleAction.action_id, aiContext);
+        assert.equal(expiredConfirmation.status, 410);
+        const expiredStatus = await pool.query("SELECT status FROM ai_actions WHERE id=$1", [staleAction.action_id]);
+        assert.equal(expiredStatus.rows[0].status, "EXPIRED");
     } finally {
         await new Promise((resolve) => internalServer.close(resolve));
     }
