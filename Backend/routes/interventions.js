@@ -341,7 +341,11 @@ router.get("/wrapped", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res) =>
         const result = await pool.query(
             `WITH year_reports AS (
                 SELECT i.id, i.client_id, i.equipement_id, i.technicien_id, i.statut,
-                       COALESCE(i.date_intervention, i.created_at::date) AS activity_date,
+                       CASE
+                           WHEN i.date_intervention >= $2::date AND i.date_intervention < $3::date
+                               THEN i.date_intervention
+                           ELSE i.created_at::date
+                       END AS activity_date,
                        c.nom AS client_name, COALESCE(e.type, e.modele, e.marque) AS equipment_name,
                        u.nom AS technician_name
                 FROM interventions i
@@ -349,8 +353,10 @@ router.get("/wrapped", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res) =>
                 LEFT JOIN equipements e ON e.id = i.equipement_id AND e.entreprise_id = i.entreprise_id
                 LEFT JOIN utilisateurs u ON u.id = i.technicien_id AND u.entreprise_id = i.entreprise_id
                 WHERE i.entreprise_id = $1
-                  AND COALESCE(i.date_intervention, i.created_at::date) >= $2::date
-                  AND COALESCE(i.date_intervention, i.created_at::date) < $3::date
+                  AND (
+                      (i.date_intervention >= $2::date AND i.date_intervention < $3::date)
+                      OR (i.created_at >= $2::date AND i.created_at < $3::date)
+                  )
                   ${technicianFilter}
             ),
             monthly AS (
