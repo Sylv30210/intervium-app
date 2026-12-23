@@ -450,7 +450,7 @@ function isInterventionDateField(field) {
     if (field?.type !== "date") return false;
     const identity = `${field.key || ""} ${field.label || ""}`
         .normalize("NFD")
-        .replace(/[\\u0300-\\u036f]/g, "")
+        .replace(/[\u0300-\u036f]/g, "")
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, " ")
         .trim();
@@ -461,7 +461,7 @@ export function formatScheduledDate(rawValue) {
     if (rawValue === null || rawValue === undefined || rawValue === "") return "";
     const date = rawValue instanceof Date
         ? rawValue
-        : /^\\d{4}-\\d{2}-\\d{2}$/.test(String(rawValue).slice(0, 10))
+        : /^\d{4}-\d{2}-\d{2}$/.test(String(rawValue).slice(0, 10))
             ? new Date(`${String(rawValue).slice(0, 10)}T12:00:00`)
             : new Date(rawValue);
     return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("fr-FR").format(date);
