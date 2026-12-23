@@ -623,3 +623,11 @@ html[data-theme="glass"] .field input,html[data-theme="glass"] .field select,htm
 .modal{padding:var(--space-6)}
 html[data-theme="dark"] .modal,html.theme-dark .modal{background:var(--color-surface-raised);color:var(--color-text);border-color:var(--color-border)}
 html[data-theme="dark"] .modal-head,html.theme-dark .modal-head{background:var(--color-surface-raised);color:var(--color-text);border-color:var(--color-border)}
+
+
+/* Theme token overrides for legacy dark selectors */
+html[data-theme="dark"] button.secondary,html.theme-dark button.secondary{background:var(--color-secondary-surface);color:var(--color-secondary-text);border-color:var(--color-border)}
+html[data-theme="dark"] button.danger,html.theme-dark button.danger{background:var(--color-danger-surface);color:var(--color-danger-text);border-color:color-mix(in srgb,var(--color-danger-text) 18%,transparent)}
+html[data-theme="dark"] .field input,html[data-theme="dark"] .field select,html[data-theme="dark"] .field textarea,html.theme-dark .field input,html.theme-dark .field select,html.theme-dark .field textarea{background:var(--color-input-surface);border-color:var(--color-border-strong);color:var(--color-text)}
+html[data-theme="dark"] .badge,html.theme-dark .badge{background:var(--color-status-info-bg);color:var(--color-status-info-text)}
+html[data-theme="dark"] .badge.off,html.theme-dark .badge.off{background:var(--color-status-neutral-bg);color:var(--color-status-neutral-text)}
