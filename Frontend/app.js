@@ -403,7 +403,7 @@ function showAdminTotpSetup({ setupToken, secret, uri }) {
     const form = document.getElementById("totp-setup-form");
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
-        const code = String(new FormData(form).get("code") || "").replace(/\\D/g, "");
+        const code = String(new FormData(form).get("code") || "").replace(/\D/g, "");
         const button = form.querySelector("button[type='submit']");
         await withBusy(button, async () => {
             try {
