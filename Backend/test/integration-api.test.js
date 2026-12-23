@@ -386,6 +386,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             [firstCompany.rows[0].id, hash, JSON.stringify({ view_all_reports: false, create_clients: false, create_reports: false })]
         );
         const technicianAgent = request.agent(app);
+        await pool.query("DELETE FROM rate_limits WHERE limiter_key LIKE 'auth:%' OR limiter_key LIKE 'auth-account:%'");
         await technicianAgent.post("/api/auth/login").send({ email: "ai-tech@example.test", password }).expect(200);
         const technicianSession = await pool.query(
             `SELECT u.id,u.entreprise_id,u.role,u.nom,u.session_version,s.id AS session_id
@@ -417,6 +418,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             [firstCompany.rows[0].id, clientUser.rows[0].id]
         );
         const clientAgent = request.agent(app);
+        await pool.query("DELETE FROM rate_limits WHERE limiter_key LIKE 'auth:%' OR limiter_key LIKE 'auth-account:%'");
         await clientAgent.post("/api/auth/login").send({ email: "ai-client@example.test", password }).expect(200);
         const clientSession = await pool.query(
             `SELECT u.id,u.entreprise_id,u.role,u.nom,u.session_version,s.id AS session_id
