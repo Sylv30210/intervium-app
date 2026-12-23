@@ -1547,7 +1547,7 @@ async function openInterviumAi({ interventionId = null } = {}) {
         const actions = data.actions || [];
         container.innerHTML = actions.length ? actions.map((action) => {
             const summary = action.summary || {};
-            const statusLabels = { PENDING:"En attente", EXECUTED:"Terminée", FAILED:"Échec", REJECTED:"Refusée", EXPIRED:"Expirée" };
+            const statusLabels = { PENDING:"En attente", EXECUTING:"En cours", EXECUTED:"Terminée", FAILED:"Échec", REJECTED:"Refusée", EXPIRED:"Expirée" };
             return `<article class="ai-action-entry"><div><strong>${escapeHtml(summary.title || action.tool_name)}</strong><span class="muted"> · ${escapeHtml(statusLabels[action.status] || action.status)}</span><p class="muted">${escapeHtml(summary.target || action.category)} · ${escapeHtml(new Date(action.created_at).toLocaleString("fr-FR"))}</p>${action.error_message ? `<p class="error">${escapeHtml(action.error_message)}</p>` : ""}</div>${action.status === "PENDING" ? `<div class="ai-action-buttons"><button class="primary" type="button" data-ai-confirm="${action.id}">Confirmer</button><button class="secondary" type="button" data-ai-reject="${action.id}">Refuser</button></div>` : ""}</article>`;
         }).join("") : '<p class="muted">Aucune action enregistrée.</p>';
         container.querySelectorAll("[data-ai-confirm]").forEach((button) => button.addEventListener("click", async () => {
