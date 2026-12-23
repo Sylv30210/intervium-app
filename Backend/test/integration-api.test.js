@@ -373,6 +373,37 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         });
         assert.equal(clientCreateDenied.action_completed, false);
         assert.match(clientCreateDenied.error, /Droits insuffisants/);
+
+        const foreignTenantClient = await pool.query(
+            "INSERT INTO clients(entreprise_id,nom) VALUES($1,'Client confidentiel tenant B') RETURNING id",
+            [secondCompany.rows[0].id]
+        );
+        const crossTenantRead = await runAiTool("get_client", { id: Number(foreignTenantClient.rows[0].id) }, {
+            ...aiContext, toolCallId: "integration-ai-cross-tenant-client",
+        });
+        assert.match(crossTenantRead.error, /inaccessible/);
+
+        await agent.put("/api/ai/settings").send({
+            mode: "ask_each",
+            category_permissions: { clients: true, equipements: true, interventions: true, modeles: true, documents: true, equipe: true, parametres: true },
+        }).expect(200);
+        const ownerPendingAction = await runAiTool("create_client", { nom: "Action réservée à son créateur" }, {
+            ...aiContext, toolCallId: "integration-ai-owner-confirmation",
+        });
+        assert.equal(ownerPendingAction.confirmation_required, true);
+        const foreignConfirmation = await confirmAiAction(ownerPendingAction.action_id, clientContext);
+        assert.equal(foreignConfirmation.status, 404);
+        const concurrentConfirmations = await Promise.all([
+            confirmAiAction(ownerPendingAction.action_id, aiContext),
+            confirmAiAction(ownerPendingAction.action_id, aiContext),
+        ]);
+        assert.equal(concurrentConfirmations.filter((result) => result.status === 200).length, 1);
+        assert.ok(concurrentConfirmations.every((result) => [200, 404, 409].includes(result.status)));
+        const singleCreatedClient = await pool.query(
+            "SELECT COUNT(*)::INTEGER AS count FROM clients WHERE entreprise_id=$1 AND nom='Action réservée à son créateur'",
+            [firstCompany.rows[0].id]
+        );
+        assert.equal(singleCreatedClient.rows[0].count, 1);
     } finally {
         await new Promise((resolve) => internalServer.close(resolve));
     }
