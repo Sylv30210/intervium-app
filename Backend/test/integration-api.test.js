@@ -34,6 +34,10 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
 
     const password = "Integration-Test-Password-42!";
     const hash = await bcrypt.hash(password, 4);
+    process.env.TOTP_ENCRYPTION_KEY ||= "integration-test-totp-encryption-key-123456";
+    const adminTotpSecret = generateSecret();
+    const adminTotpEncrypted = encryptSecret(adminTotpSecret);
+    const adminTotpCode = await generate({ secret: adminTotpSecret });
     const firstCompany = await pool.query("INSERT INTO entreprises(nom) VALUES('Tenant A') RETURNING id");
     const secondCompany = await pool.query("INSERT INTO entreprises(nom) VALUES('Tenant B') RETURNING id");
     const admin = await pool.query(
