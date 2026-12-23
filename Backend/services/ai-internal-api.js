@@ -33,7 +33,7 @@ export async function callInterviumApi({ user, baseUrl, origin, method = "GET", 
             method,
             headers: {
                 Cookie: `intervium_sid=${encodeURIComponent(token)}`,
-                ...(origin ? { Origin: origin } : {}),
+                "Sec-Fetch-Site": "same-origin",
                 ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
                 Accept: "application/json",
             },
