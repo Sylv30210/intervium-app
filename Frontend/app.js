@@ -699,9 +699,10 @@ function renderDashboard() {
     const sectionHint = isClient
         ? "Retrouvez rapidement vos derniers comptes rendus."
         : showingUpcoming ? "Les interventions prévues dans les prochains jours." : "Les dernières interventions enregistrées.";
+    const canCreate = currentUser.role === "ADMIN" || (currentUser.role === "TECHNICIEN" && currentUser.permissions?.create_reports === true);
     const quickActions = isClient
         ? `<button class="dashboard-secondary-action" type="button" data-quick-view="interventions">${icon("documents")} Voir tous mes rapports</button>`
-        : `<div class="dashboard-actions"><button class="primary dashboard-primary-action" data-quick-action="intervention" type="button">${icon("plus")} Nouvelle intervention</button><button class="secondary dashboard-secondary-action" data-quick-view="planning" type="button">${icon("calendar")} Planning</button></div>`;
+        : `<div class="dashboard-actions">${canCreate ? `<button class="primary dashboard-primary-action" data-quick-action="intervention" type="button">${icon("plus")} Nouvelle intervention</button>` : ""}<button class="secondary dashboard-secondary-action" data-quick-view="planning" type="button">${icon("calendar")} Planning</button></div>`;
     const listContent = displayedItems.length
         ? `<div class="dashboard-list">${displayedItems.map(({ item, date }) => {
             const dateText = formatDate(item.date_intervention);
