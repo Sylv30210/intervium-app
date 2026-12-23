@@ -60,7 +60,7 @@ test("la modification de compte accepte une adresse de 254 caractères", async (
             return { rows: [{ request_count: 1, reset_at: new Date(Date.now() + 60_000) }] };
         }
         if (sql.includes("FROM utilisateurs") && sql.includes("conditions_version")) {
-            return { rows: [{ id: 8, entreprise_id: 4, role: "ADMIN", nom: "Admin", conditions_version: "2026-07-17", totp_active: true }] };
+            return { rows: [{ id: 8, entreprise_id: 4, role: "ADMIN", nom: "Admin", conditions_version: "2026-07-17", totp_active: true, totp_secret_chiffre: "encrypted-test-secret" }] };
         }
         if (sql.startsWith("UPDATE utilisateurs SET email=")) {
             updatedEmail = values[0];
@@ -93,7 +93,7 @@ test("la modification de compte rejette une adresse de 255 caractères avant sa 
             return { rows: [{ request_count: 1, reset_at: new Date(Date.now() + 60_000) }] };
         }
         if (sql.includes("FROM utilisateurs") && sql.includes("conditions_version")) {
-            return { rows: [{ id: 8, entreprise_id: 4, role: "ADMIN", nom: "Admin", conditions_version: "2026-07-17", totp_active: true }] };
+            return { rows: [{ id: 8, entreprise_id: 4, role: "ADMIN", nom: "Admin", conditions_version: "2026-07-17", totp_active: true, totp_secret_chiffre: "encrypted-test-secret" }] };
         }
         if (sql.includes("FROM user_sessions")) return { rowCount: 1, rows: [{ id: "00000000-0000-4000-8000-000000000008" }] };
         if (sql.includes("UPDATE user_sessions")) return { rowCount: 0, rows: [] };
