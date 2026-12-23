@@ -23,6 +23,7 @@ CREATE TABLE utilisateurs (
     role VARCHAR(20) NOT NULL DEFAULT 'TECHNICIEN'
         CHECK (role IN ('ADMIN', 'TECHNICIEN', 'CLIENT', 'SUPER_DEVELOPPEUR')),
     actif BOOLEAN NOT NULL DEFAULT TRUE,
+    session_version INTEGER NOT NULL DEFAULT 0 CHECK (session_version >= 0),
     doit_changer_mot_de_passe BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
