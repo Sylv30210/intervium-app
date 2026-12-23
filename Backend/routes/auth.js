@@ -95,7 +95,7 @@ function signSession(user, support = {}) {
         nom: user.nom,
         role: user.role,
         session_version: Number(user.session_version ?? 0),
-        session_id: support.session_id || user.session_id || crypto.randomUUID(),
+        session_id: support.session_id || user.session_id,
         ...(support.impersonated_company_id ? support : {}),
     }, process.env.JWT_SECRET, { algorithm: "HS256", expiresIn: "24h" });
 }
