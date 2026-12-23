@@ -1,4 +1,5 @@
 import express from "express";
+import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import pool from "../config/database.js";
@@ -93,8 +94,46 @@ function signSession(user, support = {}) {
         nom: user.nom,
         role: user.role,
         session_version: Number(user.session_version ?? 0),
+        session_id: support.session_id || user.session_id || crypto.randomUUID(),
         ...(support.impersonated_company_id ? support : {}),
     }, process.env.JWT_SECRET, { algorithm: "HS256", expiresIn: "24h" });
+}
+
+function encodeBase32(buffer) {
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let bits = 0;
+    let value = 0;
+    let output = "";
+    for (const byte of buffer) {
+        value = (value << 8) | byte;
+        bits += 8;
+        while (bits >= 5) {
+            output += alphabet[(value >>> (bits - 5)) & 31];
+            bits -= 5;
+        }
+    }
+    if (bits > 0) output += alphabet[(value << (5 - bits)) & 31];
+    return output;
+}
+
+function setupTokenHash(token) {
+    return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function createTotpSecret() {
+    return encodeBase32(crypto.randomBytes(20));
+}
+
+function totpUri(secret, email) {
+    const label = encodeURIComponent(`Intervium:${email}`);
+    const query = new URLSearchParams({
+        secret,
+        issuer: "Intervium",
+        algorithm: "SHA1",
+        digits: "6",
+        period: "30",
+    });
+    return `otpauth://totp/${label}?${query.toString()}`;
 }
 
 router.get("/config", (_req, res) => res.json({ public_registration_enabled: publicRegistrationEnabled }));
@@ -208,13 +247,32 @@ router.post("/login", authRateLimit, authAccountRateLimit, async (req, res) => {
         if (!user || !(await bcrypt.compare(password, user.password))) {
             return res.status(401).json({ error: "Identifiants incorrects." });
         }
-        if (user.role === "SUPER_DEVELOPPEUR") {
-            if (!user.totp_active || !user.totp_secret_chiffre) return res.status(403).json({ error: "La double authentification du super-développeur doit être configurée." });
+        if (user.role === "ADMIN" && (!user.totp_active || !user.totp_secret_chiffre)) {
+            const setupToken = crypto.randomBytes(32).toString("base64url");
+            await pool.query(
+                `UPDATE utilisateurs
+                 SET totp_setup_token_hash = $1,
+                     totp_setup_expires_at = NOW() + INTERVAL '10 minutes',
+                     totp_pending_secret_chiffre = NULL,
+                     totp_pending_expires_at = NULL
+                 WHERE id = $2`,
+                [setupTokenHash(setupToken), user.id]
+            );
+            return res.json({ mfa_setup_required: true, setup_token: setupToken });
+        }
+        if (["SUPER_DEVELOPPEUR", "ADMIN"].includes(user.role)) {
+            if (!user.totp_active || !user.totp_secret_chiffre) return res.status(403).json({ error: "La double authentification doit être configurée." });
             const verification = await verifyTotp({ secret: decryptSecret(user.totp_secret_chiffre), token: totpCode, epochTolerance: 30 });
             if (!verification.valid) return res.status(401).json({ error: "Code d'authentification incorrect." });
         }
 
-        const token = signSession(user);
+        const sessionId = crypto.randomUUID();
+        await pool.query(
+            `INSERT INTO user_sessions (id, utilisateur_id, entreprise_id, expires_at, user_agent, ip_address)
+             VALUES ($1, $2, $3, NOW() + INTERVAL '24 hours', $4, $5)`,
+            [sessionId, user.id, user.entreprise_id, String(req.get("user-agent") || "").slice(0, 500), req.ip || null]
+        );
+        const token = signSession({ ...user, session_id: sessionId });
 
         res.cookie(COOKIE_NAME, token, sessionCookieOptions());
         return res.json({ user: publicUser(user) });
@@ -253,6 +311,111 @@ router.get("/me", verifyToken, async (req, res) => {
     } catch (error) {
         console.error("Échec de la lecture du profil", error);
         return res.status(500).json({ error: "Impossible de charger le profil." });
+    }
+});
+
+router.post("/totp/setup", authRateLimit, async (req, res) => {
+    const token = typeof req.body.setup_token === "string" ? req.body.setup_token : "";
+    if (token.length < 40) return res.status(400).json({ error: "Demande de configuration invalide." });
+    try {
+        const result = await pool.query(
+            `SELECT id, email FROM utilisateurs
+             WHERE totp_setup_token_hash = $1 AND totp_setup_expires_at > NOW()
+               AND actif = TRUE AND role = 'ADMIN'`,
+            [setupTokenHash(token)]
+        );
+        if (!result.rowCount) return res.status(401).json({ error: "Demande expirée. Reconnectez-vous pour recommencer." });
+        const secret = createTotpSecret();
+        await pool.query(
+            `UPDATE utilisateurs
+             SET totp_pending_secret_chiffre = $1,
+                 totp_pending_expires_at = NOW() + INTERVAL '10 minutes'
+             WHERE id = $2`,
+            [encryptSecret(secret), result.rows[0].id]
+        );
+        return res.json({ secret, otpauth_uri: totpUri(secret, result.rows[0].email) });
+    } catch (error) {
+        console.error("Échec de préparation MFA", error);
+        return res.status(500).json({ error: "Impossible de préparer la double authentification." });
+    }
+});
+
+router.post("/totp/confirm", authRateLimit, async (req, res) => {
+    const token = typeof req.body.setup_token === "string" ? req.body.setup_token : "";
+    const code = typeof req.body.code === "string" ? req.body.code.replace(/\\s/g, "") : "";
+    if (token.length < 40 || !/^\\d{6}$/.test(code)) return res.status(400).json({ error: "Code ou demande de configuration invalide." });
+    try {
+        const result = await pool.query(
+            `SELECT id, totp_pending_secret_chiffre
+             FROM utilisateurs
+             WHERE totp_setup_token_hash = $1 AND totp_setup_expires_at > NOW()
+               AND totp_pending_expires_at > NOW()
+               AND actif = TRUE AND role = 'ADMIN'`,
+            [setupTokenHash(token)]
+        );
+        const user = result.rows[0];
+        if (!user?.totp_pending_secret_chiffre) return res.status(401).json({ error: "Configuration expirée. Recommencez la connexion." });
+        const secret = decryptSecret(user.totp_pending_secret_chiffre);
+        const verification = await verifyTotp({ secret, token: code, epochTolerance: 30 });
+        if (!verification.valid) return res.status(401).json({ error: "Code incorrect. Vérifiez l’heure de votre appareil et réessayez." });
+        await pool.query(
+            `UPDATE utilisateurs
+             SET totp_secret_chiffre = totp_pending_secret_chiffre,
+                 totp_active = TRUE,
+                 totp_pending_secret_chiffre = NULL,
+                 totp_pending_expires_at = NULL,
+                 totp_setup_token_hash = NULL,
+                 totp_setup_expires_at = NULL,
+                 session_version = session_version + 1,
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [user.id]
+        );
+        return res.json({ configured: true });
+    } catch (error) {
+        console.error("Échec de confirmation MFA", error);
+        return res.status(500).json({ error: "Impossible d’activer la double authentification." });
+    }
+});
+
+router.get("/sessions", verifyToken, async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT id, created_at, last_seen_at, expires_at, user_agent, ip_address,
+                    (id = $3::uuid) AS current
+             FROM user_sessions
+             WHERE utilisateur_id = $1 AND entreprise_id = $2
+               AND revoked_at IS NULL AND expires_at > NOW()
+             ORDER BY last_seen_at DESC`,
+            [req.user.id, req.user.home_entreprise_id, req.user.session_id]
+        );
+        return res.json({ sessions: result.rows });
+    } catch (error) {
+        console.error("Échec de lecture des sessions", error);
+        return res.status(500).json({ error: "Impossible de charger les sessions." });
+    }
+});
+
+router.delete("/sessions/:id", verifyToken, async (req, res) => {
+    const sessionId = String(req.params.id || "");
+    if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return res.status(400).json({ error: "Identifiant de session invalide." });
+    try {
+        const result = await pool.query(
+            `UPDATE user_sessions SET revoked_at = NOW()
+             WHERE id = $1 AND utilisateur_id = $2 AND entreprise_id = $3
+               AND revoked_at IS NULL
+             RETURNING id`,
+            [sessionId, req.user.id, req.user.home_entreprise_id]
+        );
+        if (!result.rowCount) return res.status(404).json({ error: "Session introuvable ou déjà révoquée." });
+        if (sessionId === req.user.session_id) {
+            const { maxAge: _maxAge, ...clearOptions } = sessionCookieOptions();
+            res.clearCookie(COOKIE_NAME, clearOptions);
+        }
+        return res.status(204).send();
+    } catch (error) {
+        console.error("Échec de révocation de session", error);
+        return res.status(500).json({ error: "Impossible de révoquer cette session." });
     }
 });
 
@@ -727,7 +890,14 @@ router.delete("/users/:id", verifyToken, requireRole(["ADMIN"]), async (req, res
     }
 });
 
-router.post("/logout", (_req, res) => {
+router.post("/logout", async (req, res) => {
+    const token = req.cookies?.[COOKIE_NAME];
+    if (token && process.env.JWT_SECRET) {
+        try {
+            const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+            if (payload.session_id) await pool.query("UPDATE user_sessions SET revoked_at = NOW() WHERE id = $1 AND revoked_at IS NULL", [payload.session_id]);
+        } catch {}
+    }
     const { maxAge: _maxAge, ...clearOptions } = sessionCookieOptions();
     res.clearCookie(COOKIE_NAME, clearOptions);
     return res.status(204).send();
