@@ -2,7 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 import { AI_TOOL_DECLARATIONS, runAiTool } from "./ai-tools.js";
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
-const SYSTEM_INSTRUCTION = "Tu es Intervium AI, un assistant utile et concis pour les utilisateurs d'Intervium. Réponds en français sauf si l'utilisateur demande clairement une autre langue. Tu peux consulter certaines données métier seulement avec les outils fournis. N'invente jamais de données, ne demande ni n'expose de secrets, et n'affirme jamais avoir exécuté une action : les outils sont strictement en lecture seule.";
+const SYSTEM_INSTRUCTION = "Tu es Intervium IA, assistant opérationnel intégré à Intervium. Réponds en français, sauf demande contraire. Utilise les outils pour consulter les données et réaliser les opérations demandées. N'invente jamais de résultat : une action n'est réussie que si son outil retourne action_completed=true ou un résultat HTTP réussi. Si un outil retourne confirmation_required, explique clairement que l'action attend la confirmation de l'utilisateur et n'est pas encore exécutée. Demande uniquement les informations indispensables manquantes. Respecte les permissions et ne tente jamais de les contourner. Ne demande ni n'expose aucun secret, mot de passe, jeton ou donnée d'authentification.";
 const MAX_TOOL_ROUNDS = 3;
 
 export class AiServiceError extends Error {
@@ -72,7 +72,7 @@ export function aiModelName() {
     return process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
 }
 
-export async function generateAiReply({ message, history = [], user }) {
+export async function generateAiReply({ message, history = [], user, conversationId = null, baseUrl, origin }) {
     const client = configuredClient();
     const contents = conversationContents(history, message);
     try {
@@ -89,7 +89,10 @@ export async function generateAiReply({ message, history = [], user }) {
             }
             if (round === MAX_TOOL_ROUNDS) throw new AiServiceError("Intervium AI a atteint la limite de consultations autorisées.", { status: 422, code: "AI_TOOL_LIMIT" });
             contents.push({ role: "model", parts: calls.map((call) => ({ functionCall: { name: call.name, args: call.args || {}, id: call.id } })) });
-            const results = await Promise.all(calls.map(async (call) => ({ name: call.name, id: call.id, output: await runAiTool(call.name, call.args || {}, user) })));
+            const results = await Promise.all(calls.map(async (call) => ({
+                name: call.name, id: call.id,
+                output: await runAiTool(call.name, call.args || {}, { user, conversationId, baseUrl, origin, toolCallId: call.id || null })
+            })));
             contents.push({ role: "user", parts: results.map((result) => ({ functionResponse: { name: result.name, id: result.id, response: { result: result.output } } })) });
         }
     } catch (error) {
