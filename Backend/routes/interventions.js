@@ -226,7 +226,7 @@ router.get("/", async (req, res) => {
                     i.compte_rendu, i.statut,
                     i.date_intervention, i.heure, i.signature_url, i.creation_type, i.numero_rapport,
                     i.modele_rapport_id, i.donnees_rapport, i.modele_rapport_snapshot,
-                    i.report_version,
+                    i.report_version, i.report_sent_at, i.report_locked_at, i.report_locked_by,
                     i.created_at, i.updated_at,
                     c.nom AS client_nom,
                     eq.type AS equipement_type, eq.marque AS equipement_marque,
@@ -449,6 +449,44 @@ router.post("/", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res) => {
         }
         console.error("Échec de la création de l'intervention", error);
         return res.status(500).json({ error: "Impossible de créer l'intervention." });
+    }
+});
+
+router.get("/:id", async (req, res) => {
+    const id = positiveId(req.params.id);
+    if (!id) return res.status(400).json({ error: "Identifiant intervention invalide." });
+    const values = [id, req.user.entreprise_id];
+    const clientFilter = req.user.role === "CLIENT" ? "AND c.utilisateur_id = $3" : "";
+    if (req.user.role === "CLIENT") values.push(req.user.id);
+    try {
+        const result = await pool.query(
+            `SELECT i.*, c.nom AS client_nom,
+                    eq.type AS equipement_type, eq.marque AS equipement_marque,
+                    eq.modele AS equipement_modele, eq.numero_serie AS equipement_numero_serie,
+                    u.nom AS technicien_nom, u.signature_url AS technicien_signature_url,
+                    COALESCE(m.nom, i.modele_rapport_snapshot->>'nom') AS modele_rapport_nom,
+                    COALESCE(m.sections, i.modele_rapport_snapshot->'sections') AS modele_rapport_sections,
+                    COALESCE(m.pdf_config, i.modele_rapport_snapshot->'pdf_config', '{}'::jsonb) AS modele_pdf_config,
+                    COALESCE(p.photos, '[]'::json) AS photos,
+                    COALESCE(p.nombre_photos, 0)::INTEGER AS nombre_photos
+             FROM interventions i
+             JOIN clients c ON c.id = i.client_id AND c.entreprise_id = i.entreprise_id
+             LEFT JOIN equipements eq ON eq.id = i.equipement_id AND eq.client_id = i.client_id AND eq.entreprise_id = i.entreprise_id
+             LEFT JOIN utilisateurs u ON u.id = i.technicien_id AND u.entreprise_id = i.entreprise_id
+             LEFT JOIN modeles_rapport m ON m.id = i.modele_rapport_id AND m.entreprise_id = i.entreprise_id
+             LEFT JOIN (
+                 SELECT entreprise_id, intervention_id, COUNT(*) AS nombre_photos,
+                        JSON_AGG(JSON_BUILD_OBJECT('id', id, 'url', url, 'rotation', rotation) ORDER BY created_at ASC) AS photos
+                 FROM photos GROUP BY entreprise_id, intervention_id
+             ) p ON p.entreprise_id = i.entreprise_id AND p.intervention_id = i.id
+             WHERE i.id = $1 AND i.entreprise_id = $2 ${clientFilter}`,
+            values
+        );
+        if (!result.rowCount) return res.status(404).json({ error: "Intervention introuvable." });
+        return res.json(result.rows[0]);
+    } catch (error) {
+        console.error("Échec du chargement d’une intervention", error);
+        return res.status(500).json({ error: "Impossible de charger cette intervention." });
     }
 });
 
