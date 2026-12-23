@@ -184,6 +184,71 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(reportAction.action_completed, true);
         assert.match(reportAction.result.numero_rapport, /^\d{4}-\d{4}$/);
 
+        const updatedClient = await runAiTool("update_client", {
+            id: automaticClientId, nom: "Client IA automatique modifié", email: "client@example.test", report_emails: [],
+        }, { ...aiContext, toolCallId: "integration-ai-update-client" });
+        assert.equal(updatedClient.action_completed, true);
+
+        const contactCreated = await runAiTool("create_client_contact", {
+            client_id: automaticClientId, nom: "Contact IA", email: "contact@example.test", fonction: "Test", telephone: "0102030405",
+            destinataire_rapport: true,
+        }, { ...aiContext, toolCallId: "integration-ai-create-contact" });
+        assert.equal(contactCreated.action_completed, true);
+        const contactId = Number(contactCreated.result.id);
+        assert.ok(Number.isSafeInteger(contactId));
+        const contactUpdate = await runAiTool("update_client_contact", {
+            client_id: automaticClientId, contact_id: contactId, nom: "Contact IA modifié", email: "contact@example.test",
+            fonction: "Test", telephone: "0102030405", destinataire_rapport: true,
+        }, { ...aiContext, toolCallId: "integration-ai-update-contact" });
+        assert.equal(contactUpdate.confirmation_required, true);
+        const contactUpdated = await confirmAiAction(contactUpdate.action_id, aiContext);
+        assert.equal(contactUpdated.status, 200);
+        const contactDelete = await runAiTool("delete_client_contact", {
+            client_id: automaticClientId, contact_id: contactId,
+        }, { ...aiContext, toolCallId: "integration-ai-delete-contact" });
+        assert.equal(contactDelete.confirmation_required, true);
+        assert.equal((await confirmAiAction(contactDelete.action_id, aiContext)).status, 200);
+
+        const templateCreated = await runAiTool("create_report_template", {
+            nom: "Modèle IA integration", description: "Modèle de test IA", sections: [], pdf_config: {},
+        }, { ...aiContext, toolCallId: "integration-ai-create-template" });
+        assert.equal(templateCreated.action_completed, true);
+        const templateId = Number(templateCreated.result.id);
+        assert.ok(Number.isSafeInteger(templateId));
+        const templateSearch = await runAiTool("search_report_templates", { query: "Modèle IA integration" }, aiContext);
+        assert.ok(templateSearch.modeles.some((entry) => Number(entry.id) === templateId));
+        const templateUpdate = await runAiTool("update_report_template", {
+            id: templateId, nom: "Modèle IA integration modifié", description: "Modèle modifié", sections: [], pdf_config: {}, actif: true,
+        }, { ...aiContext, toolCallId: "integration-ai-update-template" });
+        assert.equal(templateUpdate.confirmation_required, true);
+        assert.equal((await confirmAiAction(templateUpdate.action_id, aiContext)).status, 200);
+        const templateDelete = await runAiTool("delete_report_template", { id: templateId }, {
+            ...aiContext, toolCallId: "integration-ai-delete-template",
+        });
+        assert.equal(templateDelete.confirmation_required, true);
+        assert.equal((await confirmAiAction(templateDelete.action_id, aiContext)).status, 200);
+
+        const commercialDocument = await runAiTool("create_commercial_document", {
+            client_id: automaticClientId, type: "DEVIS", statut: "BROUILLON", devise: "EUR",
+            lignes: [{ description: "Prestation de test", quantite: 1, prix_unitaire: 100, taux_tva: 20 }],
+        }, { ...aiContext, toolCallId: "integration-ai-create-commercial-document" });
+        assert.equal(commercialDocument.action_completed, true);
+        const commercialDocumentId = Number(commercialDocument.result.id);
+        assert.ok(Number.isSafeInteger(commercialDocumentId));
+        const commercialSearch = await runAiTool("search_commercial_documents", { query: commercialDocument.result.numero }, aiContext);
+        assert.ok(commercialSearch.documents.some((entry) => Number(entry.id) === commercialDocumentId));
+        const commercialUpdate = await runAiTool("update_commercial_document", {
+            id: commercialDocumentId, client_id: automaticClientId, type: "DEVIS", statut: "BROUILLON", devise: "EUR",
+            lignes: [{ description: "Prestation modifiée", quantite: 2, prix_unitaire: 75, taux_tva: 20 }],
+        }, { ...aiContext, toolCallId: "integration-ai-update-commercial-document" });
+        assert.equal(commercialUpdate.confirmation_required, true);
+        assert.equal((await confirmAiAction(commercialUpdate.action_id, aiContext)).status, 200);
+        const commercialDelete = await runAiTool("delete_commercial_document", { id: commercialDocumentId }, {
+            ...aiContext, toolCallId: "integration-ai-delete-commercial-document",
+        });
+        assert.equal(commercialDelete.confirmation_required, true);
+        assert.equal((await confirmAiAction(commercialDelete.action_id, aiContext)).status, 200);
+
         const equipmentHistory = await runAiTool("get_equipment_history", { id: Number(machineAction.result.id) }, aiContext);
         assert.ok(Array.isArray(equipmentHistory.interventions));
         const notificationList = await runAiTool("get_notifications", {}, aiContext);
