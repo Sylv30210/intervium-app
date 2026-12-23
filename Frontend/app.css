@@ -425,7 +425,7 @@ html[data-theme="glass"] .planning-mobile-event,html.theme-glass .planning-mobil
 
 
 /* Team actions hierarchy */
-.table-wrap:has(.team-actions-menu[open]),html[data-theme="glass"] .table-wrap:has(.team-actions-menu[open]),html.theme-glass .table-wrap:has(.team-actions-menu[open]){overflow:visible}
+.table-wrap:has(.team-actions-menu[open]),html[data-theme="glass"] .table-wrap:has(.team-actions-menu[open]),html.theme-glass .table-wrap:has(.team-actions-menu[open]),html[data-theme="glass"] .panel:has(.team-actions-menu[open]),html.theme-glass .panel:has(.team-actions-menu[open]){overflow:visible}
 .team-row-actions{position:relative;align-items:flex-start}
 .team-row-actions>.secondary,.team-row-actions>.primary{flex:0 1 auto}
 .team-actions-menu{position:static;flex:0 0 100%;min-width:0}
