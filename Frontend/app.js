@@ -3591,6 +3591,8 @@ function toast(message, bad = false) {
     const node = document.createElement("div");
     node.className = `toast ${bad ? "bad" : ""}`;
     node.setAttribute("role", bad ? "alert" : "status");
+    node.setAttribute("aria-live", bad ? "assertive" : "polite");
+    node.setAttribute("aria-atomic", "true");
     node.innerHTML = `${icon(bad ? "alert" : "check")}<span>${escapeHtml(message)}</span>`;
     stack.append(node);
     while (stack.children.length > 4) stack.firstElementChild.remove();
