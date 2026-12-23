@@ -96,6 +96,59 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
     }).expect(200);
     await agent.get("/api/ai/actions").expect(200);
 
+    const { runAiTool, confirmAiAction } = await import("../services/ai-tools.js");
+    const aiSession = await pool.query(
+        `SELECT u.id,u.entreprise_id,u.role,u.nom,u.session_version,s.id AS session_id
+         FROM utilisateurs u JOIN user_sessions s ON s.utilisateur_id=u.id AND s.entreprise_id=u.entreprise_id
+         WHERE u.id=$1 AND s.revoked_at IS NULL AND s.expires_at>NOW()
+         ORDER BY s.expires_at DESC LIMIT 1`,
+        [admin.rows[0].id]
+    );
+    assert.equal(aiSession.rowCount, 1);
+    const aiUser = { ...aiSession.rows[0], home_entreprise_id: aiSession.rows[0].entreprise_id };
+    const internalServer = app.listen(0, "127.0.0.1");
+    await new Promise((resolve) => internalServer.once("listening", resolve));
+    const aiContext = {
+        user: aiUser,
+        baseUrl: `http://127.0.0.1:${internalServer.address().port}`,
+        conversationId: null,
+        toolCallId: "integration-ai-create-client",
+    };
+    try {
+        await agent.put("/api/ai/settings").send({
+            mode: "deny_all",
+            category_permissions: { clients: true, equipements: true, interventions: true, modeles: true, documents: true, equipe: true, parametres: false },
+        }).expect(200);
+        const deniedAction = await runAiTool("create_client", { nom: "AI must not create this" }, aiContext);
+        assert.match(deniedAction.error, /Tout refuser/);
+
+        await agent.put("/api/ai/settings").send({
+            mode: "ask_each",
+            category_permissions: { clients: true, equipements: true, interventions: true, modeles: true, documents: true, equipe: true, parametres: false },
+        }).expect(200);
+        const pendingAction = await runAiTool("create_client", { nom: "Client créé par IA" }, aiContext);
+        assert.equal(pendingAction.confirmation_required, true);
+        const duplicateAction = await runAiTool("create_client", { nom: "Client créé par IA" }, aiContext);
+        assert.equal(duplicateAction.action_id, pendingAction.action_id);
+        const confirmedAction = await confirmAiAction(pendingAction.action_id, aiContext);
+        assert.equal(confirmedAction.status, 200);
+        assert.equal(confirmedAction.action.status, "EXECUTED");
+        const aiClientCount = await pool.query(
+            "SELECT COUNT(*)::INTEGER AS count FROM clients WHERE entreprise_id=$1 AND nom='Client créé par IA'",
+            [firstCompany.rows[0].id]
+        );
+        assert.equal(aiClientCount.rows[0].count, 1);
+
+        await agent.put("/api/ai/settings").send({
+            mode: "allow_all",
+            category_permissions: { clients: true, equipements: true, interventions: true, modeles: true, documents: true, equipe: true, parametres: false },
+        }).expect(200);
+        const automaticAction = await runAiTool("create_client", { nom: "Client IA automatique" }, { ...aiContext, toolCallId: "integration-ai-auto-client" });
+        assert.equal(automaticAction.action_completed, true);
+    } finally {
+        await new Promise((resolve) => internalServer.close(resolve));
+    }
+
     const supportSecret = generateSecret();
     const supportEncrypted = encryptSecret(supportSecret);
     await pool.query(
