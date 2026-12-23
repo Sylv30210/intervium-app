@@ -196,7 +196,7 @@ function showAuth(mode = "login") {
         ${registrationAvailable ? `<div class="tabs"><button data-auth-tab="login" class="${mode === "login" ? "active" : ""}">Connexion</button><button data-auth-tab="register" class="${mode === "register" ? "active" : ""}">Créer un compte</button></div>` : ""}
         <div id="auth-error" class="error hidden" role="alert" aria-live="assertive"></div>
         <form id="login-form" class="${mode === "login" ? "" : "hidden"}">
-          ${field("Email", "email", "email", true, "", "username")}${field("Mot de passe", "password", "password", true, "", "current-password")}${field("Code d’authentification (administrateur / super-développeur)", "totp_code", "text", false)}
+          ${field("Email", "email", "email", true, "", "username")}${field("Mot de passe", "password", "password", true, "", "current-password")}${field("Code d’authentification (si activé)", "totp_code", "text", false)}
           <button class="primary wide" type="submit">Se connecter</button>
         </form>
         ${registrationAvailable ? `<form id="register-form" class="${mode === "register" ? "" : "hidden"}">
@@ -390,7 +390,7 @@ function showAdminTotpSetup({ setupToken, secret, uri }) {
       <main class="auth"><section class="auth-card">
         ${logoLockup("auth-logo")}
         <h1>Protéger le compte administrateur</h1>
-        <p>La double authentification est obligatoire pour les comptes administrateur. Ajoutez cette clé à votre application d’authentification.</p>
+        <p>La double authentification est facultative. Vous pouvez l’activer maintenant ou continuer sans l’activer.</p>
         <div class="field"><label>Clé secrète à saisir dans l’application</label><input value="${escapeHtml(secret)}" readonly autocomplete="off"></div>
         <p><a href="${escapeHtml(uri)}">Ouvrir dans une application compatible (otpauth)</a></p>
         <form id="totp-setup-form">
@@ -398,6 +398,7 @@ function showAdminTotpSetup({ setupToken, secret, uri }) {
           <div id="auth-error" class="error hidden" role="alert" aria-live="assertive"></div>
           <button class="primary wide" type="submit">Activer la double authentification</button>
         </form>
+        <button class="secondary wide" id="skip-totp-setup" type="button">Continuer sans activer</button>
         <button class="secondary wide" id="cancel-totp-setup" type="button">Retour à la connexion</button>
       </section></main>`;
     const form = document.getElementById("totp-setup-form");
@@ -414,6 +415,14 @@ function showAdminTotpSetup({ setupToken, secret, uri }) {
                     box.textContent = "Double authentification activée. Reconnectez-vous avec votre mot de passe et votre code.";
                     box.classList.remove("hidden");
                 }
+            } catch (error) { authError(error.message, form); }
+        });
+    });
+    document.getElementById("skip-totp-setup").addEventListener("click", async (event) => {
+        await withBusy(event.currentTarget, async () => {
+            try {
+                await api("/auth/totp/skip", { method: "POST", body: JSON.stringify({ setup_token: setupToken }) });
+                await initApp();
             } catch (error) { authError(error.message, form); }
         });
     });
