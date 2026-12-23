@@ -166,6 +166,23 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         const confirmedReportUpdate = await confirmAiAction(pendingReportUpdate.action_id, aiContext);
         assert.equal(confirmedReportUpdate.status, 200);
         assert.equal(confirmedReportUpdate.action.status, "EXECUTED");
+
+        await pool.query("UPDATE interventions SET report_locked_at=NOW() WHERE id=$1", [reportAction.result.id]);
+        const lockedReportUpdate = await runAiTool("update_report", {
+            id: reportAction.result.id, compte_rendu: "Cette modification ne doit pas passer.",
+        }, { ...aiContext, toolCallId: "integration-ai-locked-report-update" });
+        assert.equal(lockedReportUpdate.confirmation_required, true);
+        const lockedUpdateResult = await confirmAiAction(lockedReportUpdate.action_id, aiContext);
+        assert.equal(lockedUpdateResult.status, 423);
+        const failedLockedAction = await pool.query("SELECT status FROM ai_actions WHERE id=$1", [lockedReportUpdate.action_id]);
+        assert.equal(failedLockedAction.rows[0].status, "FAILED");
+
+        const emailPendingAction = await runAiTool("send_report", {
+            id: reportAction.result.id, recipients: ["client@example.test"],
+        }, { ...aiContext, toolCallId: "integration-ai-email-confirmation" });
+        assert.equal(emailPendingAction.confirmation_required, true);
+        assert.match(emailPendingAction.target, /client@example.test/);
+        await agent.post(`/api/ai/actions/${emailPendingAction.action_id}/reject`).send({}).expect(200);
     } finally {
         await new Promise((resolve) => internalServer.close(resolve));
     }
