@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
     assertConnectedStagingDatabase, assertStagingBackupsDisabled, assertStagingDatabaseConfig,
     assertStagingExternalServicesDisabled, assertStagingHttpDestination, assertStagingSecrets,
@@ -135,4 +136,53 @@ test("migration pool refuses a migration URL outside the staging allowlist", () 
     withStagingEnvironment(env, () => {
         assert.throws(() => migrationPoolConfig(), /STAGING_MIGRATION_DATABASE_HOST_FORBIDDEN/);
     });
+});
+
+test("staging startup fails before creating a pool when the database allowlist is missing", () => {
+    const env = { ...process.env, APP_ENV: "staging", STAGING_MODE: "true" };
+    for (const name of ["DATABASE_URL", "MIGRATION_DATABASE_URL", "STAGING_DATABASE_ALLOWED_HOSTS", "STAGING_DATABASE_NAME", "DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME"]) delete env[name];
+    const result = spawnSync(process.execPath, ["--input-type=module", "-e", 'await import("./config/database.js")'], {
+        cwd: process.cwd(), env, encoding: "utf8",
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /STAGING_DATABASE_ALLOWLIST_REQUIRED/);
+});
+
+test("the installed staging fetch guard blocks production and permits only Gemini/local HTTP", () => {
+    const env = {
+        ...process.env,
+        APP_ENV: "staging", STAGING_MODE: "true",
+        DATABASE_URL: "postgresql://app:secret@staging-db.internal:5432/intervium_validation",
+        MIGRATION_DATABASE_URL: "postgresql://migrator:secret@staging-db.internal:5432/intervium_validation",
+        STAGING_DATABASE_ALLOWED_HOSTS: "staging-db.internal",
+        STAGING_DATABASE_NAME: "intervium_validation",
+        STAGING_JWT_SECRET: "j".repeat(48),
+        STAGING_TOTP_ENCRYPTION_KEY: "t".repeat(48),
+        STAGING_EMAIL_CREDENTIALS_ENCRYPTION_KEY: "e".repeat(48),
+        STORAGE_DRIVER: "local", EMAIL_SENDING_ENABLED: "false",
+        GMAIL_SENDING_ENABLED: "false", NEON_BACKUPS_CONFIRMED: "false", PORT: "5000",
+    };
+    for (const name of ["JWT_SECRET", "TOTP_ENCRYPTION_KEY", "EMAIL_CREDENTIALS_ENCRYPTION_KEY", "DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME",
+        "CLOUDINARY_URL", "SENTRY_DSN", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI",
+        "GOOGLE_TOKEN_ENCRYPTION_KEY", "MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET", "MICROSOFT_REDIRECT_URI",
+        "BACKUP_DATABASE_URL", "BACKUP_ENCRYPTION_KEY", "AWS_ROLE_ARN", "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY", "S3_BACKUP_BUCKET", "NEON_API_KEY", "NEON_API_TOKEN", "NEON_PROJECT_ID",
+        "NEON_DATABASE_URL", "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_ACCESS_TOKEN", "SUPABASE_DB_URL", "SUPABASE_SERVICE_KEY"]) delete env[name];
+    const script = `
+        globalThis.fetch = async (_input, init) => init?.redirect === "manual" ? "mock-fetch" : "redirect-policy-missing";
+        await import("./config/database.js");
+        try {
+            await fetch("https://intervium-app.onrender.com/api/health");
+            process.exitCode = 2;
+        } catch (error) {
+            if (error.message !== "STAGING_EGRESS_DESTINATION_BLOCKED") process.exitCode = 3;
+        }
+        const allowed = await fetch("https://generativelanguage.googleapis.com/v1beta/models");
+        if (allowed !== "mock-fetch") process.exitCode = 4;
+    `;
+    const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+        cwd: process.cwd(), env, encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
 });
