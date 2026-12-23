@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS ai_actions (
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING'
         CHECK (status IN ('PENDING','EXECUTED','FAILED','REJECTED','EXPIRED')),
     request JSONB NOT NULL,
+    tool_call_id TEXT,
     result JSONB,
     error_message TEXT,
     confirmed_at TIMESTAMPTZ,
@@ -30,6 +31,10 @@ CREATE TABLE IF NOT EXISTS ai_actions (
     FOREIGN KEY (utilisateur_id, entreprise_id)
         REFERENCES utilisateurs(id, entreprise_id) ON DELETE CASCADE
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS ai_actions_tool_call_unique
+    ON ai_actions (entreprise_id, utilisateur_id, tool_call_id)
+    WHERE tool_call_id IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS ai_actions_user_history_idx
     ON ai_actions (entreprise_id, utilisateur_id, created_at DESC);
