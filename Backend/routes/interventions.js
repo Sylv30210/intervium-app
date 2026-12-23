@@ -738,7 +738,7 @@ router.post("/:id/email", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res)
             text: renderedMessage || `Bonjour,\n\nVeuillez trouver ci-joint le rapport « ${intervention.titre} ».\n\nCordialement,\n${settings.display_name || intervention.entreprise_nom}`,
             attachments: [{ content: pdf, filename: interventionPdfFilename(intervention), contentType: "application/pdf" }],
         });
-        await pool.query(`UPDATE interventions SET report_sent_at = COALESCE(report_sent_at, NOW()), report_locked_at = COALESCE(report_locked_at, NOW()), report_locked_by = COALESCE(report_locked_by, $1), updated_at = NOW() WHERE id = $2 AND entreprise_id = $3`, [req.user.id, id, req.user.entreprise_id]);
+        await pool.query(`UPDATE interventions SET report_sent_at = NOW(), report_locked_at = NOW(), report_locked_by = $1, updated_at = NOW() WHERE id = $2 AND entreprise_id = $3`, [req.user.id, id, req.user.entreprise_id]);
         await logActivity({ user: req.user, action: "SEND", resourceType: "intervention", resourceId: id, summary: `Rapport envoyé à ${recipients.length} destinataire(s)${adminBcc.length ? `, copie admin automatique (${adminBcc.length})` : ""}. Rapport verrouillé.` });
         return res.json({ sent: true, locked: true, recipients, admin_copies: adminBcc.length });
     } catch (error) {
@@ -965,7 +965,7 @@ router.delete("/:id", async (req, res) => {
              FROM interventions i
              LEFT JOIN photos p
                ON p.intervention_id = i.id AND p.entreprise_id = i.entreprise_id
-             WHERE i.id = $1 AND i.entreprise_id = $2
+             WHERE i.id = $1 AND i.entreprise_id = $2 AND i.report_locked_at IS NULL
              FOR UPDATE OF i`,
             [id, req.user.entreprise_id]
         );
