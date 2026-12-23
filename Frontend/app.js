@@ -3029,9 +3029,10 @@ async function openIntervention(id) {
     }
     const neighbors = await api(`/interventions/${item.id}/neighbors`).catch(() => null);
     if (item.report_locked_at) {
-        modal("Rapport verrouillé", `${reportNavigation(neighbors)}<div class="locked-report-notice"><strong>Rapport envoyé par e-mail</strong><p>Ce rapport est verrouillé depuis le ${formatDate(item.report_locked_at)}. Il ne peut plus être modifié.</p></div><p><strong>${escapeHtml(item.titre)}</strong><br><span class="muted">${escapeHtml(item.client_nom)} · ${formatDate(item.date_intervention)}</span></p><div class="field"><label>Compte-rendu</label><p>${escapeHtml(item.compte_rendu || "Aucun compte-rendu.")}</p></div>${reportDataSummary(item)}${mediaGallery(item)}${pdfButton(item)}${currentUser.role === "ADMIN" ? '<button class="primary wide" id="unlock-report" type="button">Déverrouiller ce rapport</button>' : ""}`);
+        modal("Rapport verrouillé", `${reportNavigation(neighbors)}<div class="locked-report-notice"><strong>Rapport envoyé par e-mail</strong><p>Ce rapport est verrouillé depuis le ${formatDate(item.report_locked_at)}. Il ne peut plus être modifié.</p></div><p><strong>${escapeHtml(item.titre)}</strong><br><span class="muted">${escapeHtml(item.client_nom)} · ${formatDate(item.date_intervention)}</span></p><div class="field"><label>Compte-rendu</label><p>${escapeHtml(item.compte_rendu || "Aucun compte-rendu.")}</p></div>${reportDataSummary(item)}${mediaGallery(item)}${pdfButton(item)}${emailButton(item)}${currentUser.role === "ADMIN" ? '<button class="primary wide" id="unlock-report" type="button">Déverrouiller ce rapport</button>' : ""}`);
         bindReportNavigation();
         bindPdfDownload();
+        bindReportEmail(item);
         if (currentUser.role === "ADMIN") document.getElementById("unlock-report")?.addEventListener("click", async (event) => {
             await withBusy(event.currentTarget, async () => {
                 try {
