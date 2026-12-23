@@ -844,6 +844,15 @@ function renderDocuments() {
     const paid = commercialDocuments.filter((document) => document.statut === "PAYE").reduce((sum, document) => sum + Number(document.total_ttc || 0), 0);
     return `<section class="stats"><div class="stat"><span class="muted">Documents</span><strong>${commercialDocuments.length}</strong></div><div class="stat"><span class="muted">Total TTC</span><strong>${formatMoney(total)}</strong></div><div class="stat"><span class="muted">Payé</span><strong>${formatMoney(paid)}</strong></div><div class="stat"><span class="muted">À encaisser</span><strong>${formatMoney(total - paid)}</strong></div></section><section class="panel"><div class="document-list">${commercialDocuments.length ? commercialDocuments.map((document) => `<article class="document-card"><div><strong>${escapeHtml(document.numero || document.type)}</strong><div class="muted">${escapeHtml(document.client_nom)} · ${formatDate(document.date_emission)} · ${escapeHtml(document.statut)}</div></div><div class="actions"><strong>${formatMoney(document.total_ttc, document.devise)}</strong><button class="secondary" data-open-document="${document.id}">${icon("documents")} Voir</button><button class="danger" data-delete-document="${document.id}">${icon("trash")} Supprimer</button></div></article>`).join("") : `<div class="empty">Aucun devis ou facture.</div>`}</div></section>`;
 }
+function canDeleteIntervention(item) {
+    if (item.report_locked_at) return false;
+    if (currentUser.role === "ADMIN") return true;
+    if (currentUser.role !== "TECHNICIEN") return false;
+    const permissions = currentUser.permissions || {};
+    const own = Number(item.technicien_id) === Number(currentUser.id);
+    return permissions.delete_reports === true && (own || permissions.delete_all_reports === true);
+}
+
 function interventionTable(items, actions) {
     if (!items.length) {
         const emptyMessage = currentUser.role === "CLIENT"
@@ -851,7 +860,7 @@ function interventionTable(items, actions) {
             : "Aucun rapport pour le moment. Planifiez une intervention ou créez un rapport direct pour démarrer le suivi.";
         return `<div class="empty">${emptyMessage}</div>`;
     }
-    return `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Client</th><th>Matériel</th><th>Rapport</th><th>Technicien</th><th>Statut</th>${actions ? "<th>Actions</th>" : ""}</tr></thead><tbody>${items.map((item) => `<tr><td data-label="Date">${formatDate(item.date_intervention)} ${escapeHtml(item.heure?.slice(0,5) || "")}</td><td data-label="Client">${escapeHtml(item.client_nom)}</td><td data-label="Matériel">${escapeHtml(equipmentLabel(item))}</td><td data-label="Rapport"><strong>${escapeHtml(item.numero_rapport || "Historique")}</strong>${item.numero_rapport ? ` <button class="copy-value-button" type="button" data-copy-text="${escapeHtml(item.numero_rapport)}" aria-label="Copier le numéro de rapport" title="Copier le numéro de rapport"><svg class="copy-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>${icon("check", "copy-success-icon")}</button>` : ""}<br>${escapeHtml(item.titre)}${item.creation_type === "RAPPORT_DIRECT" ? '<br><span class="badge off">Rapport direct</span>' : ""}</td><td data-label="Technicien">${escapeHtml(item.technicien_nom || "Non assigné")}</td><td data-label="Statut"><span class="badge">${statusLabel(item.statut)}</span></td>${actions ? `<td data-label="Actions" class="actions"><button class="secondary" data-edit-intervention="${item.id}">${icon("edit")} Ouvrir</button>${currentUser.role === "ADMIN" ? `<button class="danger" data-delete-intervention="${item.id}">${icon("trash")} Supprimer</button>` : ""}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
+    return `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Client</th><th>Matériel</th><th>Rapport</th><th>Technicien</th><th>Statut</th>${actions ? "<th>Actions</th>" : ""}</tr></thead><tbody>${items.map((item) => `<tr><td data-label="Date">${formatDate(item.date_intervention)} ${escapeHtml(item.heure?.slice(0,5) || "")}</td><td data-label="Client">${escapeHtml(item.client_nom)}</td><td data-label="Matériel">${escapeHtml(equipmentLabel(item))}</td><td data-label="Rapport"><strong>${escapeHtml(item.numero_rapport || "Historique")}</strong>${item.numero_rapport ? ` <button class="copy-value-button" type="button" data-copy-text="${escapeHtml(item.numero_rapport)}" aria-label="Copier le numéro de rapport" title="Copier le numéro de rapport"><svg class="copy-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>${icon("check", "copy-success-icon")}</button>` : ""}<br>${escapeHtml(item.titre)}${item.creation_type === "RAPPORT_DIRECT" ? '<br><span class="badge off">Rapport direct</span>' : ""}</td><td data-label="Technicien">${escapeHtml(item.technicien_nom || "Non assigné")}</td><td data-label="Statut"><span class="badge">${statusLabel(item.statut)}</span></td>${actions ? `<td data-label="Actions" class="actions"><button class="secondary" data-edit-intervention="${item.id}">${icon("edit")} Ouvrir</button>${canDeleteIntervention(item) ? `<button class="danger" data-delete-intervention="${item.id}">${icon("trash")} Supprimer</button>` : ""}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
 }
 
 function renderClients() { return renderClientsView({ clients, currentUser, toolbar: serverSearch("clients"), pager: serverPager("clients") }); }
@@ -875,6 +884,20 @@ function bindMainActions(view) {
     document.getElementById("planning-prev")?.addEventListener("click", () => { planningCursor = new Date(planningCursor.getFullYear(), planningCursor.getMonth() - 1, 1); renderMain("planning"); loadPlanningMonth().catch((error) => toast(error.message, true)); });
     document.getElementById("planning-next")?.addEventListener("click", () => { planningCursor = new Date(planningCursor.getFullYear(), planningCursor.getMonth() + 1, 1); renderMain("planning"); loadPlanningMonth().catch((error) => toast(error.message, true)); });
     document.querySelectorAll("[data-edit-intervention]").forEach((b) => b.addEventListener("click", () => openIntervention(b.dataset.editIntervention)));
+    document.querySelectorAll("[data-delete-intervention]").forEach((button) => button.addEventListener("click", async () => {
+        const item = interventions.find((entry) => String(entry.id) === String(button.dataset.deleteIntervention));
+        if (!item || !canDeleteIntervention(item)) return;
+        if (!confirm(`Supprimer définitivement le rapport « ${item.titre} » ?`)) return;
+        await withBusy(button, async () => {
+            try {
+                await api(`/interventions/${item.id}`, { method: "DELETE" });
+                interventions = interventions.filter((entry) => String(entry.id) !== String(item.id));
+                toast("Rapport supprimé.");
+                renderMain("interventions");
+            } catch (error) { toast(error.message, true); }
+        });
+    }));
+
     document.querySelectorAll("[data-edit-template]").forEach((button) => button.addEventListener("click", () => openTemplateEditor(button.dataset.editTemplate)));
     document.querySelectorAll("[data-duplicate-template]").forEach((button) => button.addEventListener("click", () => duplicateTemplate(button.dataset.duplicateTemplate, button)));
     document.querySelectorAll("[data-delete-template]").forEach((button) => button.addEventListener("click", () => deleteTemplate(button.dataset.deleteTemplate, button)));
