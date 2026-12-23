@@ -703,8 +703,8 @@ router.post("/:id/email", requireRole(["ADMIN", "TECHNICIEN"]), async (req, res)
              LEFT JOIN utilisateurs u ON u.id = i.technicien_id AND u.entreprise_id = i.entreprise_id
              LEFT JOIN modeles_rapport m ON m.id = i.modele_rapport_id AND m.entreprise_id = i.entreprise_id
              WHERE i.id = $1 AND i.entreprise_id = $2
-               AND ($3 = 'ADMIN' OR i.technicien_id = $4)`,
-            [id, req.user.entreprise_id, req.user.role, req.user.id]
+               AND ($3 = 'ADMIN' OR ($3 = 'TECHNICIEN' AND (i.technicien_id = $4 OR $5::boolean)))`,
+            [id, req.user.entreprise_id, req.user.role, req.user.id, req.user.role === "TECHNICIEN" ? (await getTechnicianPermissions(req.user)).send_all_reports === true : false]
         );
         const intervention = result.rows[0];
         if (!intervention) return res.status(404).json({ error: "Rapport introuvable." });
@@ -942,6 +942,9 @@ router.delete("/:id", async (req, res) => {
     const id = positiveId(req.params.id);
     if (!id) return res.status(400).json({ error: "Identifiant intervention invalide." });
     if (req.user.role === "CLIENT") return res.status(403).json({ error: "Droits insuffisants." });
+    const lockState = await pool.query("SELECT report_locked_at FROM interventions WHERE id = $1 AND entreprise_id = $2", [id, req.user.entreprise_id]);
+    if (!lockState.rowCount) return res.status(404).json({ error: "Intervention introuvable." });
+    if (lockState.rows[0].report_locked_at) return res.status(423).json({ error: "Ce rapport est verrouillé. Un administrateur doit le déverrouiller avant sa suppression." });
     if (req.user.role === "TECHNICIEN") {
         const permissions = await getTechnicianPermissions(req.user);
         if (permissions.delete_reports !== true) return res.status(403).json({ error: "Vous n’êtes pas autorisé à supprimer des rapports." });
