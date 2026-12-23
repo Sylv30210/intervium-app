@@ -104,6 +104,13 @@ test("les variables du pied de page PDF sont remplacées avec les données du ra
     );
 });
 
+test("les valeurs numériques nulles et les booléens par défaut sont conservés dans le PDF", () => {
+    assert.equal(reportValue({ type: "number", defaultValue: 0 }, undefined), 0);
+    assert.equal(reportValue({ type: "checkbox", defaultValue: false }, undefined), false);
+    assert.equal(reportValue({ type: "number" }, 0), "0");
+    assert.equal(reportValue({ type: "checkbox" }, false), "Non");
+});
+
 test("les choix de cases à cocher sont rendus ligne par ligne dans le PDF", () => {
     assert.equal(reportValue({ type: "checkbox" }, ["Conforme", "Validé"]), "Conforme\nValidé");
     assert.equal(reportValue({ type: "checkbox", showCheckmark: true }, ["Conforme", "Validé"]), "√ Conforme\n√ Validé");
