@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS ai_actions (
     category VARCHAR(40) NOT NULL,
     action_type VARCHAR(20) NOT NULL CHECK (action_type IN ('CREATE','UPDATE','DELETE','SEND','EXPORT')),
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING'
-        CHECK (status IN ('PENDING','EXECUTED','FAILED','REJECTED','EXPIRED')),
+        CHECK (status IN ('PENDING','EXECUTING','EXECUTED','FAILED','REJECTED','EXPIRED')),
     request JSONB NOT NULL,
     tool_call_id TEXT,
     result JSONB,
