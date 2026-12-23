@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { allocatePhotosToSections, checkboxValueUsesCheckmark, contactLines, interventionPdfFilename, pdfFieldLabelVisible, pdfFieldTitleBox, pdfFieldTitleStyle, pdfHalfWidthPlacement, pdfPhotoGridLayout, prepareEmojiAssets, renderPdfFooterText, reportTableCellValue, reportValue, signatureFrameLayout } from "../services/pdf.js";
+import { allocatePhotosToSections, checkboxValueUsesCheckmark, contactLines, drawMixedText, interventionPdfFilename, pdfFieldLabelVisible, pdfFieldTitleBox, pdfFieldTitleStyle, pdfHalfWidthPlacement, pdfPhotoGridLayout, prepareEmojiAssets, renderPdfFooterText, reportTableCellValue, reportValue, signatureFrameLayout } from "../services/pdf.js";
 
 test("un champ demi-largeur reste en demi-colonne même lorsqu’il est seul", () => {
     assert.deepEqual(pdfHalfWidthPlacement({ type: "address", width: "half" }, null), {
@@ -102,6 +102,33 @@ test("les variables du pied de page PDF sont remplacées avec les données du ra
         }),
         "Rapport 2026-0007 - Client Test - Pompe · ABC · P-100 · SN42 - 19/12/2026 - 12 rue des Lilas - Intervium - Maintenance",
     );
+});
+
+test("le texte contenant un emoji ne crée pas de pages supplémentaires mot par mot", async () => {
+    await prepareEmojiAssets("Contrôle visuel ⚠️ du châssis et de la mature.");
+    const doc = {
+        y: 100,
+        pagesAdded: 0,
+        font() { return this; },
+        fontSize() { return this; },
+        fillColor() { return this; },
+        widthOfString(value) { return String(value).length * 5; },
+        text() {
+            this.y += 12;
+            if (this.y > 700) {
+                this.pagesAdded += 1;
+                this.y = 48;
+            }
+            return this;
+        },
+        image() { return this; },
+    };
+
+    const finalY = drawMixedText(doc, "Contrôle visuel ⚠️ du châssis et de la mature.", 48, 100, 499);
+
+    assert.equal(doc.pagesAdded, 0);
+    assert.ok(finalY < 700);
+    assert.equal(doc.y, finalY);
 });
 
 test("les valeurs numériques nulles et les booléens par défaut sont conservés dans le PDF", () => {
