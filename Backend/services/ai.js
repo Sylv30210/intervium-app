@@ -50,16 +50,59 @@ function conversationContents(history, message) {
     return [...safeHistory.map((entry) => ({ role: entry.role === "assistant" ? "model" : "user", parts: [{ text: redactAiSensitiveText(entry.content.slice(0, 4000)) }] })), { role: "user", parts: [{ text: redactAiSensitiveText(message) }] }];
 }
 
-async function requestWithRetry(client, payload) {
+const MAX_PROVIDER_ATTEMPTS = 4;
+const RETRYABLE_PROVIDER_STATUSES = new Set([408, 425, 500, 502, 503, 504]);
+const RETRYABLE_NETWORK_CODES = new Set(["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_SOCKET"]);
+
+function isRetryableProviderError(error) {
+    const { upstreamStatus } = upstreamMetadata(error);
+    if (upstreamStatus !== undefined) return RETRYABLE_PROVIDER_STATUSES.has(upstreamStatus);
+    return RETRYABLE_NETWORK_CODES.has(error?.code) || RETRYABLE_NETWORK_CODES.has(error?.cause?.code);
+}
+
+function providerUsage(response) {
+    const usage = response?.usageMetadata || response?.usage_metadata || {};
+    const numberOrNull = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
+    return {
+        promptTokens: numberOrNull(usage.promptTokenCount ?? usage.prompt_token_count),
+        candidateTokens: numberOrNull(usage.candidatesTokenCount ?? usage.candidates_token_count),
+        totalTokens: numberOrNull(usage.totalTokenCount ?? usage.total_token_count),
+        thoughtsTokens: numberOrNull(usage.thoughtsTokenCount ?? usage.thoughts_token_count),
+        cachedTokens: numberOrNull(usage.cachedContentTokenCount ?? usage.cached_content_token_count),
+    };
+}
+
+async function requestWithRetry(client, payload, attemptState) {
     let lastError;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-        try { return await client.models.generateContent(payload); }
-        catch (error) {
+    while (attemptState.count < MAX_PROVIDER_ATTEMPTS) {
+        attemptState.count += 1;
+        const attemptNumber = attemptState.count;
+        try {
+            const response = await client.models.generateContent(payload);
+            attemptState.records.push({ attemptNumber, outcome: "SUCCESS", ...providerUsage(response) });
+            return response;
+        } catch (error) {
             lastError = error;
-            const { upstreamStatus } = upstreamMetadata(error);
-            if (attempt === 2 || ![undefined, 502, 503, 504].includes(upstreamStatus)) break;
-            await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+            const metadata = upstreamMetadata(error);
+            attemptState.records.push({
+                attemptNumber,
+                outcome: "FAILED",
+                upstreamStatus: metadata.upstreamStatus ?? null,
+                errorCode: typeof error?.code === "string" ? error.code.slice(0, 80) : (metadata.upstreamStatus ? `HTTP_${metadata.upstreamStatus}` : "NETWORK_OR_PROVIDER_ERROR"),
+                promptTokens: null,
+                candidateTokens: null,
+                totalTokens: null,
+                thoughtsTokens: null,
+                cachedTokens: null,
+            });
+            if (!isRetryableProviderError(error) || attemptState.count >= MAX_PROVIDER_ATTEMPTS) break;
+            await new Promise((resolve) => setTimeout(resolve, 250 * attemptNumber));
         }
+    }
+    if (attemptState.count >= MAX_PROVIDER_ATTEMPTS && isRetryableProviderError(lastError)) {
+        throw new AiServiceError("Intervium AI a atteint la limite de 4 tentatives Gemini pour cette demande. Réessayez plus tard.", {
+            status: 503, code: "AI_ATTEMPT_LIMIT", upstreamStatus: upstreamMetadata(lastError).upstreamStatus,
+        });
     }
     throw lastError;
 }
@@ -72,17 +115,21 @@ export async function generateAiReply({ message, history = [], user, conversatio
     const client = clientOverride || configuredClient();
     let untrustedToolOutputSeen = false;
     const contents = conversationContents(history, message);
+    const attemptState = { count: 0, records: [] };
     try {
         for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
+            if (attemptState.count >= MAX_PROVIDER_ATTEMPTS) {
+                throw new AiServiceError("Intervium AI a atteint la limite de 4 tentatives Gemini pour cette demande. Réessayez plus tard.", { status: 503, code: "AI_ATTEMPT_LIMIT" });
+            }
             const response = await requestWithRetry(client, {
                 model: aiModelName(), contents,
                 config: { systemInstruction: SYSTEM_INSTRUCTION, maxOutputTokens: 1024, tools: [{ functionDeclarations: AI_TOOL_DECLARATIONS }] },
-            });
+            }, attemptState);
             const calls = Array.isArray(response.functionCalls) ? response.functionCalls.slice(0, 4) : [];
             if (!calls.length) {
                 const text = response.text?.trim();
                 if (!text) throw new AiServiceError("Intervium AI n'a pas produit de réponse.", { status: 502, code: "AI_EMPTY_RESPONSE" });
-                return { reply: redactAiSensitiveText(text), toolCalls: round };
+                return { reply: redactAiSensitiveText(text), toolCalls: round, providerAttempts: attemptState.records };
             }
             if (round === MAX_TOOL_ROUNDS) throw new AiServiceError("Intervium AI a atteint la limite de consultations autorisées.", { status: 422, code: "AI_TOOL_LIMIT" });
             contents.push({ role: "model", parts: calls.map((call) => ({ functionCall: { name: call.name, args: call.args || {}, id: call.id } })) });
@@ -104,6 +151,8 @@ export async function generateAiReply({ message, history = [], user, conversatio
             contents.push({ role: "user", parts: results.map((result) => ({ functionResponse: { name: result.name, id: result.id, response: { result: result.output } } })) });
         }
     } catch (error) {
-        throw toServiceError(error);
+        const serviceError = toServiceError(error);
+        serviceError.providerAttempts = attemptState.records;
+        throw serviceError;
     }
 }
