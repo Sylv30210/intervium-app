@@ -10,6 +10,7 @@ import {
 } from "../config/staging-safety.js";
 assertStagingDatabaseConfig();
 assertStagingExternalServicesDisabled();
+for (const name of ["JWT_SECRET", "TOTP_ENCRYPTION_KEY", "EMAIL_CREDENTIALS_ENCRYPTION_KEY"]) delete process.env[name];
 assertStagingSecrets();
 process.env.JWT_SECRET = process.env.STAGING_JWT_SECRET;
 process.env.TOTP_ENCRYPTION_KEY = process.env.STAGING_TOTP_ENCRYPTION_KEY;
