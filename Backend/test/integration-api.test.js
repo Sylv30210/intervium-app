@@ -504,18 +504,23 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             mode: "ask_each",
             category_permissions: { clients: true, equipements: true, interventions: true, modeles: true, documents: true, equipe: true, parametres: true },
         }).expect(200);
-        const staleAction = await runAiTool("create_client", { nom: "Action IA expirée" }, {
-            ...aiContext, toolCallId: "integration-ai-expired-confirmation",
-        });
+        const staleAction = await runAiTool("create_report", {
+            client_id: automaticClientId, titre: "Intervention IA expirée", creation_type: "PLANIFIEE",
+            statut: "PLANIFIEE", date_intervention: "2026-12-24", donnees_rapport: {},
+        }, { ...aiContext, toolCallId: "integration-ai-expired-confirmation" });
         assert.equal(staleAction.confirmation_required, true);
         await pool.query("UPDATE ai_actions SET created_at=NOW()-INTERVAL '16 minutes' WHERE id=$1", [staleAction.action_id]);
-        const expiredConfirmation = await confirmAiAction(staleAction.action_id, aiContext);
+        await pool.query("DELETE FROM rate_limits WHERE limiter_key LIKE 'api:%'");
+        const expiredConfirmation = await agent.post("/api/ai/actions/" + staleAction.action_id + "/confirm").send({});
         assert.equal(expiredConfirmation.status, 410);
         const expiredStatus = await pool.query("SELECT status FROM ai_actions WHERE id=$1", [staleAction.action_id]);
         assert.equal(expiredStatus.rows[0].status, "EXPIRED");
-        const expiredReplay = await runAiTool("create_client", { nom: "Action IA expirée" }, {
-            ...aiContext, toolCallId: "integration-ai-expired-confirmation",
-        });
+        const expiredIntervention = await pool.query("SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1 AND titre='Intervention IA expirée'", [aiContext.user.entreprise_id]);
+        assert.equal(expiredIntervention.rows[0].count, 0);
+        const expiredReplay = await runAiTool("create_report", {
+            client_id: automaticClientId, titre: "Intervention IA expirée", creation_type: "PLANIFIEE",
+            statut: "PLANIFIEE", date_intervention: "2026-12-24", donnees_rapport: {},
+        }, { ...aiContext, toolCallId: "integration-ai-expired-confirmation" });
         assert.equal(expiredReplay.confirmation_required, undefined);
         assert.match(expiredReplay.error, /confirmation a expiré/);
 
