@@ -71,7 +71,7 @@ test("does not retry definitive provider errors", async () => {
     });
     await assert.rejects(
         generateAiReply({ message: "test", user, clientOverride }),
-        (error) => error.code === "AI_UNAVAILABLE" && error.upstreamStatus === 400,
+        (error) => error.code === "AI_UNAVAILABLE" && error.upstreamStatus === 400 && error.upstreamMessage === "invalid request",
     );
     assert.equal(calls, 1);
 });
@@ -127,4 +127,39 @@ test("returns only token counts explicitly supplied by Gemini", async () => {
         thoughtsTokens: null,
         cachedTokens: null,
     }]);
+});
+
+
+test("returns tool results using Gemini's output envelope and matching function-call id", async () => {
+    let calls = 0;
+    const toolResult = { clients: [{ id: 29, nom: "Dupont Louis" }] };
+    const clientOverride = fakeClient(async (payload) => {
+        calls += 1;
+        if (calls === 1) {
+            return { functionCalls: [{ name: "search_clients", args: { query: "Dupont" }, id: "call-test-29" }] };
+        }
+        const responsePart = payload.contents.at(-1)?.parts?.[0]?.functionResponse;
+        assert.deepEqual(responsePart, {
+            name: "search_clients",
+            id: "call-test-29",
+            response: { output: toolResult },
+        });
+        return { text: "J'ai trouvé le client Dupont Louis." };
+    });
+    let runnerCalls = 0;
+    const result = await generateAiReply({
+        message: "Recherche Dupont",
+        user,
+        clientOverride,
+        toolRunner: async (name, args, context) => {
+            runnerCalls += 1;
+            assert.equal(name, "search_clients");
+            assert.deepEqual(args, { query: "Dupont" });
+            assert.equal(context.toolCallId, "call-test-29");
+            return toolResult;
+        },
+    });
+    assert.equal(calls, 2);
+    assert.equal(runnerCalls, 1);
+    assert.equal(result.reply, "J'ai trouvé le client Dupont Louis.");
 });

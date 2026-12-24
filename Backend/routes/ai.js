@@ -217,6 +217,7 @@ async function sendMessage(req, res, conversationId) {
             code: serviceError.code,
             upstream_status: serviceError.upstreamStatus,
             upstream_type: serviceError.upstreamType,
+            upstream_message: serviceError.upstreamMessage,
         });
         return res.status(serviceError.status).json({ error: serviceError.message, code: serviceError.code, ...(conversation ? { conversation } : {}) });
     }
