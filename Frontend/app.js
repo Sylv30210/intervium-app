@@ -9,6 +9,7 @@ import { clientContactFields, equipmentFields, parseEmailList } from "./clients/
 import { calculateDocumentTotals } from "./documents/totals.js";
 import { companyLogoSourceUrl, photoSourceUrl, reportSignatureSourceUrl, signatureSourceUrl, userSignatureSourceUrl } from "./utils/media.js";
 import { COLLECTION_PAGE_LIMIT, collectionPageUrl } from "./utils/collections.js";
+import { normalizeAiMessages } from "./ai/conversations.mjs";
 
 let currentUser = null;
 let currentEntreprise = null;
@@ -1574,7 +1575,7 @@ async function openInterviumAi({ interventionId = null } = {}) {
         if (!container) return;
         container.innerHTML = aiConversations.length ? aiConversations.map((conversation) => `<div class="ai-conversation ${activeAiConversation?.id === conversation.id ? "active" : ""}"><button type="button" data-ai-conversation="${conversation.id}">${escapeHtml(conversation.titre)}</button><button type="button" class="icon-only" data-ai-delete="${conversation.id}" aria-label="Supprimer la conversation" title="Supprimer">${icon("trash")}</button></div>`).join("") : '<p class="muted">Aucune conversation.</p>';
         container.querySelectorAll("[data-ai-conversation]").forEach((button) => button.addEventListener("click", async () => {
-            try { const data = await api(`/ai/conversations/${button.dataset.aiConversation}`); activeAiConversation = data.conversation; aiSessionMessages = data.messages; renderConversations(); renderMessages(); }
+            try { const data = await api(`/ai/conversations/${button.dataset.aiConversation}`); activeAiConversation = data.conversation; aiSessionMessages = normalizeAiMessages(data.messages); renderConversations(); renderMessages(); }
             catch (error) { toast(error.message, true); }
         }));
         container.querySelectorAll("[data-ai-delete]").forEach((button) => button.addEventListener("click", async () => {
@@ -1612,7 +1613,19 @@ async function openInterviumAi({ interventionId = null } = {}) {
                 renderConversations();
                 await loadAiActions();
             } catch (error) {
-                aiSessionMessages.push({ role: "assistant", text: `Erreur : ${error.message}` });
+                if (error.data?.conversation?.id) {
+                    activeAiConversation = error.data.conversation;
+                    aiConversations = [activeAiConversation, ...aiConversations.filter((entry) => entry.id !== activeAiConversation.id)];
+                    renderConversations();
+                    try {
+                        const stored = await api(`/ai/conversations/${activeAiConversation.id}`);
+                        aiSessionMessages = normalizeAiMessages(stored.messages);
+                    } catch {
+                        aiSessionMessages.push({ role: "assistant", text: `Erreur : ${error.message}` });
+                    }
+                } else {
+                    aiSessionMessages.push({ role: "assistant", text: `Erreur : ${error.message}` });
+                }
             } finally {
                 input.disabled = false;
                 renderMessages();

@@ -177,11 +177,12 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(machineAction.action_completed, true);
         const reportAction = await runAiTool("create_report", {
             client_id: automaticClientId, equipement_id: Number(machineAction.result.id),
-            titre: "Rapport IA integration", creation_type: "RAPPORT_DIRECT",
-            statut: "TERMINEE", date_intervention: "2026-12-23", compte_rendu: "Rapport créé via les outils métier.",
+            titre: "Rapport IA integration", creation_type: "PLANIFIEE",
+            date_intervention: "2026-12-23", compte_rendu: "Rapport créé via les outils métier.",
             donnees_rapport: {},
         }, { ...aiContext, toolCallId: "integration-ai-auto-report" });
         assert.equal(reportAction.action_completed, true);
+        assert.equal(reportAction.result.statut, "PLANIFIEE");
         assert.match(reportAction.result.numero_rapport, /^\d{4}-\d{4}$/);
 
         const updatedEquipment = await runAiTool("update_equipment", {
@@ -293,14 +294,19 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.ok(interventionSearch.interventions.some((entry) => Number(entry.id) === Number(reportAction.result.id)));
         const clientDetails = await runAiTool("get_client", { id: automaticClientId }, aiContext);
         assert.equal(Number(clientDetails.client.id), automaticClientId);
+        assert.equal(clientDetails.client.email, undefined);
+        const clientContactDetails = await runAiTool("get_client", { id: automaticClientId, include_contact_details: true }, aiContext);
+        assert.equal(clientContactDetails.client.email, "client@example.test");
         const clientSearch = await runAiTool("search_clients", { query: "Client IA automatique modifié" }, aiContext);
         assert.ok(clientSearch.clients.some((entry) => Number(entry.id) === automaticClientId));
+        assert.equal(Object.hasOwn(clientSearch.clients[0], "email"), false);
         const equipmentDetails = await runAiTool("get_equipement", { id: Number(machineAction.result.id) }, aiContext);
         assert.equal(Number(equipmentDetails.equipement.id), Number(machineAction.result.id));
         const equipmentSearch = await runAiTool("search_equipements", { query: "AI-Model" }, aiContext);
         assert.ok(equipmentSearch.equipements.some((entry) => Number(entry.id) === Number(machineAction.result.id)));
         const dormantClients = await runAiTool("clients_without_recent_interventions", { months: 6 }, aiContext);
         assert.ok(Array.isArray(dormantClients.clients));
+        assert.equal(dormantClients.clients.some((entry) => Object.hasOwn(entry, "email")), false);
         const upcomingInterventions = await runAiTool("get_upcoming_interventions", {}, aiContext);
         assert.ok(Array.isArray(upcomingInterventions.interventions));
         const interventionStatistics = await runAiTool("get_intervention_statistics", {}, aiContext);
@@ -323,6 +329,22 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             mode: "allow_all",
             category_permissions: { clients: true, equipements: true, interventions: true, modeles: true, documents: true, equipe: true, parametres: true },
         }).expect(200);
+        const previousGeminiKey = process.env.GEMINI_API_KEY;
+        delete process.env.GEMINI_API_KEY;
+        try {
+            const secretText = "Vérifie cette clé api_key=AIzaSyDUMMYKEY012345678901234567890123 et Bearer abcdefghijklmnopqrstuvwxyz012345";
+            const failedChat = await agent.post("/api/ai/chat").send({ message: secretText }).expect(503);
+            assert.equal(failedChat.body.code, "AI_NOT_CONFIGURED");
+            assert.ok(failedChat.body.conversation?.id);
+            const persistedFailure = await agent.get(`/api/ai/conversations/${failedChat.body.conversation.id}`).expect(200);
+            const persistedText = persistedFailure.body.messages.map((entry) => entry.content).join("\\n");
+            assert.doesNotMatch(persistedText, /AIzaSyDUMMYKEY|abcdefghijklmnopqrstuvwxyz012345/);
+            assert.match(persistedText, /secret masqué/);
+            assert.match(persistedFailure.body.messages.at(-1).content, /pas configuré/);
+        } finally {
+            if (previousGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
+            else process.env.GEMINI_API_KEY = previousGeminiKey;
+        }
         const companySettings = await runAiTool("get_company_settings", {}, aiContext);
         assert.ok(companySettings.entreprise?.nom);
         const systemStatus = await runAiTool("get_system_status", {}, aiContext);

@@ -4,6 +4,7 @@ import pool from "../config/database.js";
 import { verifyToken } from "../middleware/auth.js";
 import { AiServiceError, aiModelName, generateAiReply } from "../services/ai.js";
 import { confirmAiAction } from "../services/ai-tools.js";
+import { redactAiSensitiveText } from "../services/ai-safety.js";
 
 const router = express.Router();
 router.use(apiRateLimit);
@@ -35,7 +36,7 @@ const aiDailyCompanyLimit = createPersistentRateLimiter({
 });
 
 function positiveId(value) { const id = Number(value); return Number.isSafeInteger(id) && id > 0 ? id : null; }
-function titleFor(message) { return message.replace(/\s+/g, " ").trim().slice(0, 80) || "Nouvelle conversation"; }
+function titleFor(message) { return redactAiSensitiveText(message).replace(/\s+/g, " ").trim().slice(0, 80) || "Nouvelle conversation"; }
 
 async function ownedConversation(id, user) {
     const result = await pool.query("SELECT id, titre, created_at, updated_at FROM ai_conversations WHERE id=$1 AND entreprise_id=$2 AND utilisateur_id=$3", [id, user.entreprise_id, user.id]);
@@ -43,7 +44,7 @@ async function ownedConversation(id, user) {
 }
 
 async function createConversation(user, title = "Nouvelle conversation") {
-    const result = await pool.query("INSERT INTO ai_conversations (entreprise_id, utilisateur_id, titre) VALUES ($1,$2,$3) RETURNING id,titre,created_at,updated_at", [user.entreprise_id, user.id, title.slice(0, 160)]);
+    const result = await pool.query("INSERT INTO ai_conversations (entreprise_id, utilisateur_id, titre) VALUES ($1,$2,$3) RETURNING id,titre,created_at,updated_at", [user.entreprise_id, user.id, redactAiSensitiveText(title).slice(0, 160)]);
     return result.rows[0];
 }
 
@@ -118,11 +119,11 @@ router.post("/actions/:id/reject", async (req, res) => {
 
 router.get("/conversations", async (req, res) => {
     const result = await pool.query(`SELECT c.id,c.titre,c.created_at,c.updated_at,COALESCE((SELECT m.content FROM ai_messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC,m.id DESC LIMIT 1),'') AS dernier_message FROM ai_conversations c WHERE c.entreprise_id=$1 AND c.utilisateur_id=$2 ORDER BY c.updated_at DESC,c.id DESC LIMIT 50`, [req.user.entreprise_id, req.user.id]);
-    res.json({ conversations: result.rows });
+    res.json({ conversations: result.rows.map((row) => ({ ...row, dernier_message: redactAiSensitiveText(row.dernier_message || "") })) });
 });
 
 router.post("/conversations", async (req, res) => {
-    const title = typeof req.body?.titre === "string" ? req.body.titre.trim().slice(0, 160) : "Nouvelle conversation";
+    const title = typeof req.body?.titre === "string" ? redactAiSensitiveText(req.body.titre.trim()).slice(0, 160) : "Nouvelle conversation";
     res.status(201).json({ conversation: await createConversation(req.user, title || "Nouvelle conversation") });
 });
 
@@ -131,7 +132,8 @@ router.get("/conversations/:id", async (req, res) => {
     if (!id) return res.status(400).json({ error: "Conversation invalide." });
     const conversation = await ownedConversation(id, req.user);
     if (!conversation) return res.status(404).json({ error: "Conversation introuvable." });
-    res.json({ conversation, messages: await conversationHistory(id) });
+    const messages = await conversationHistory(id);
+    res.json({ conversation, messages: messages.map((entry) => ({ ...entry, content: redactAiSensitiveText(entry.content || "") })) });
 });
 
 router.delete("/conversations/:id", async (req, res) => {
@@ -143,37 +145,50 @@ router.delete("/conversations/:id", async (req, res) => {
 });
 
 async function sendMessage(req, res, conversationId) {
-    const message = typeof req.body?.message === "string" ? req.body.message.trim() : "";
+    const message = typeof req.body?.message === "string" ? redactAiSensitiveText(req.body.message.trim()) : "";
     if (!message) return res.status(400).json({ error: "Le message est requis.", code: "AI_INVALID_MESSAGE" });
     if (message.length > MAX_MESSAGE_LENGTH) {
-        return res.status(400).json({ error: `Le message ne peut pas dépasser ${MAX_MESSAGE_LENGTH} caractères.`, code: "AI_MESSAGE_TOO_LONG" });
+        return res.status(400).json({ error: "Le message ne peut pas dépasser " + MAX_MESSAGE_LENGTH + " caractères.", code: "AI_MESSAGE_TOO_LONG" });
     }
 
     const interventionId = req.body?.intervention_id == null ? null : positiveId(req.body.intervention_id);
     if (req.body?.intervention_id != null && !interventionId) return res.status(400).json({ error: "Identifiant intervention invalide.", code: "AI_INVALID_INTERVENTION" });
     const entrepriseId = req.user.entreprise_id;
+    let conversation = null;
+    let assistantMessageSaved = false;
     try {
-        const conversation = conversationId ? await ownedConversation(conversationId, req.user) : await createConversation(req.user, titleFor(message));
+        conversation = conversationId ? await ownedConversation(conversationId, req.user) : await createConversation(req.user, titleFor(message));
         if (!conversation) return res.status(404).json({ error: "Conversation introuvable." });
         const history = await conversationHistory(conversation.id);
         await pool.query("INSERT INTO ai_messages (conversation_id,role,content) VALUES ($1,'user',$2)", [conversation.id, message]);
-        const prompt = interventionId ? `${message}\n\nContexte demandé : intervention #${interventionId}. Utilise get_intervention avec cet identifiant avant de répondre.` : message;
+        const prompt = interventionId
+            ? message + "\n\nContexte demandé : intervention #" + interventionId + ". Utilise get_intervention avec cet identifiant avant de répondre."
+            : message;
         const result = await generateAiReply({ message: prompt, history, user: req.user, conversationId: conversation.id, baseUrl: undefined, origin: req.get("origin") || undefined });
-        await pool.query("INSERT INTO ai_messages (conversation_id,role,content,metadata) VALUES ($1,'assistant',$2,$3::jsonb)", [conversation.id, result.reply, JSON.stringify({ tool_calls: result.toolCalls, intervention_id: interventionId })]);
+        const safeReply = redactAiSensitiveText(result.reply);
+        await pool.query("INSERT INTO ai_messages (conversation_id,role,content,metadata) VALUES ($1,'assistant',$2,$3::jsonb)", [conversation.id, safeReply, JSON.stringify({ tool_calls: result.toolCalls, intervention_id: interventionId })]);
+        assistantMessageSaved = true;
         await pool.query("UPDATE ai_conversations SET titre=CASE WHEN titre='Nouvelle conversation' THEN $1 ELSE titre END, updated_at=NOW() WHERE id=$2", [titleFor(message), conversation.id]);
         await pool.query("INSERT INTO ai_usage (entreprise_id,utilisateur_id,modele) VALUES ($1,$2,$3)", [entrepriseId, req.user.id, aiModelName()]);
-        return res.status(conversationId ? 200 : 201).json({ reply: result.reply, conversation: { ...conversation, titre: conversation.titre === "Nouvelle conversation" ? titleFor(message) : conversation.titre } });
+        return res.status(conversationId ? 200 : 201).json({ reply: safeReply, conversation: { ...conversation, titre: conversation.titre === "Nouvelle conversation" ? titleFor(message) : conversation.titre } });
     } catch (error) {
         const serviceError = error instanceof AiServiceError ? error : new AiServiceError("Intervium AI est temporairement indisponible.");
+        if (conversation && !assistantMessageSaved) {
+            try {
+                await pool.query("INSERT INTO ai_messages (conversation_id,role,content) VALUES ($1,$2,$3)", [conversation.id, "assistant", serviceError.message]);
+                await pool.query("UPDATE ai_conversations SET updated_at=NOW() WHERE id=$1", [conversation.id]);
+            } catch (persistenceError) {
+                console.error("Impossible de conserver le résultat d’erreur IA", { code: persistenceError.code });
+            }
+        }
         console.error("Échec Intervium AI", {
             entreprise_id: entrepriseId,
             user_id: req.user.id,
             code: serviceError.code,
             upstream_status: serviceError.upstreamStatus,
             upstream_type: serviceError.upstreamType,
-            upstream_message: serviceError.upstreamMessage,
         });
-        return res.status(serviceError.status).json({ error: serviceError.message, code: serviceError.code });
+        return res.status(serviceError.status).json({ error: serviceError.message, code: serviceError.code, ...(conversation ? { conversation } : {}) });
     }
 }
 
