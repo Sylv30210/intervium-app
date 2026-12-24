@@ -86,7 +86,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
     await request(app).post("/api/auth/login")
         .send({ email: "admin-a@example.test", password })
         .expect(401);
-    const agent = request.agent(app);
+    let agent = request.agent(app);
     await agent.post("/api/auth/login").send({ email: "admin-a@example.test", password, totp_code: adminTotpCode }).expect(200);
     const defaultAiSettings = await agent.get("/api/ai/settings").expect(200);
     assert.equal(defaultAiSettings.body.settings.mode, "ask_each");
@@ -533,7 +533,8 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(rejectedReplay.confirmation_required, undefined);
         assert.match(rejectedReplay.error, /déjà été refusée/);
 
-        await pool.query("DELETE FROM rate_limits WHERE limiter_key LIKE 'api:%'");
+        agent = emailAgent;
+        aiContext.user = emailContext.user;
         await agent.put("/api/ai/settings").send({
             mode: "ask_each",
             category_permissions: { clients: true, equipements: true, interventions: true, modeles: true, documents: true, equipe: true, parametres: true },
