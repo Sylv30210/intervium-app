@@ -56,7 +56,7 @@ async function getClient(a,u){
  }
  const interventionTotal=Number(interventionResult.rows[0]?.total_count||0);
  const devisTotal=Number(devis[0]?.total_count||0);
- return compact({client:clientResult.rows[0],equipements:equipmentResult.rows,devis,interventions:interventionResult.rows,contacts:contactResult.rows,pagination:{limit,offset,devis_total:devisTotal,interventions_total:interventionTotal}});
+ return {client:compact(clientResult.rows[0]),equipements:equipmentResult.rows.map(compact),devis:devis.map(compact),interventions:interventionResult.rows.map(compact),contacts:contactResult.rows.map(compact),pagination:{limit,offset,devis_total:devisTotal,interventions_total:interventionTotal}};
 }
 async function getClientHistory(a,u){
  const id=positiveId(a.id);if(!id)return{error:"Identifiant client invalide."};
@@ -72,7 +72,7 @@ async function getClientHistory(a,u){
   pool.query(`SELECT COUNT(*)::INTEGER AS total FROM interventions i JOIN clients c ON c.id=i.client_id AND c.entreprise_id=i.entreprise_id WHERE i.client_id=$1 AND i.entreprise_id=$2 ${access.sql}`,[id,u.entreprise_id,...access.values]),
   pool.query(`SELECT i.id,i.numero_rapport,i.titre,i.description,i.adresse_chantier,i.travaux_demandes,i.compte_rendu,i.statut,i.date_intervention,i.heure,i.donnees_rapport,i.report_locked_at,i.created_at,u.nom AS technicien_nom,e.type AS equipement_type,e.marque AS equipement_marque,e.modele AS equipement_modele,e.numero_serie AS equipement_numero_serie FROM interventions i JOIN clients c ON c.id=i.client_id AND c.entreprise_id=i.entreprise_id LEFT JOIN utilisateurs u ON u.id=i.technicien_id AND u.entreprise_id=i.entreprise_id LEFT JOIN equipements e ON e.id=i.equipement_id AND e.entreprise_id=i.entreprise_id WHERE i.client_id=$1 AND i.entreprise_id=$2 ${access.sql} ORDER BY i.date_intervention DESC NULLS LAST,i.id DESC LIMIT ${limitPosition} OFFSET ${offsetPosition}`,values)
  ]);
- return compact({client_id:id,interventions:historyResult.rows,pagination:{limit,offset,total:countResult.rows[0].total}});
+ return {client_id:id,interventions:historyResult.rows.map(compact),pagination:{limit,offset,total:countResult.rows[0].total}};
 }
 async function searchEquipements(a,u){const q=queryText(a.query);if(!q)return{error:"Recherche matériel invalide."};const f=u.role==="CLIENT"?" AND c.utilisateur_id=$3":"";const values=[u.entreprise_id,`%${q}%`];if(u.role==="CLIENT")values.push(u.id);const r=await pool.query(`SELECT e.id,e.client_id,e.type,e.marque,e.modele,e.numero_serie,e.annee_installation,c.nom AS client_nom FROM equipements e JOIN clients c ON c.id=e.client_id AND c.entreprise_id=e.entreprise_id WHERE e.entreprise_id=$1 AND (e.type ILIKE $2 OR e.marque ILIKE $2 OR e.modele ILIKE $2 OR e.numero_serie ILIKE $2) ${f} ORDER BY e.id DESC LIMIT ${MAX_RESULTS}`,values);return{equipements:r.rows};}
 async function getCompanySettings(_a,ctx){if(ctx.user.role!=="ADMIN")return{error:"Les paramètres de l'entreprise sont réservés aux administrateurs."};const s=await settings(ctx.user);if(s.category_permissions?.parametres!==true)return{error:"La consultation des paramètres est désactivée dans les permissions IA."};const r=await pool.query("SELECT nom,report_settings,updated_at FROM entreprises WHERE id=$1",[ctx.user.entreprise_id]);return r.rowCount?{entreprise:compact(r.rows[0])}:{error:"Entreprise introuvable."};}
