@@ -495,6 +495,20 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.ok(classicPlanningIds.includes(Number(ownPlanningReport.body.id)));
         assert.ok(!classicPlanningIds.includes(Number(otherPlanningReport.body.id)));
         const aiTechnicianPlanning = await runAiTool("get_upcoming_interventions", {}, technicianContext);
+        const aiOwnInterventionRead = await runAiTool("get_intervention", {
+            id: Number(ownPlanningReport.body.id),
+        }, technicianContext);
+        assert.equal(Number(aiOwnInterventionRead.intervention.id), Number(ownPlanningReport.body.id));
+        const aiOtherInterventionRead = await runAiTool("get_intervention", {
+            id: Number(otherPlanningReport.body.id),
+        }, technicianContext);
+        assert.match(aiOtherInterventionRead.error, /introuvable ou inaccessible/);
+        const aiTechnicianSearch = await runAiTool("search_interventions", {
+            query: "Planning IA technicien",
+        }, technicianContext);
+        const aiSearchIds = aiTechnicianSearch.interventions.map((item) => Number(item.id));
+        assert.ok(aiSearchIds.includes(Number(ownPlanningReport.body.id)));
+        assert.ok(!aiSearchIds.includes(Number(otherPlanningReport.body.id)));
         const aiPlanningIds = aiTechnicianPlanning.interventions.map((item) => Number(item.id));
         assert.ok(aiPlanningIds.includes(Number(ownPlanningReport.body.id)));
         assert.ok(!aiPlanningIds.includes(Number(otherPlanningReport.body.id)));
