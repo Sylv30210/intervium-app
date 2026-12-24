@@ -284,15 +284,14 @@ async function main() {
     const foreignReportId = await createReport(foreignAgent, foreignClient, "AIU_FOREIGN_REPORT");
     process.env.INTERVIUM_UPDATE_FOREIGN_ID = String(foreignReportId);
     process.env.INTERVIUM_UPDATE_FOREIGN_VERSION = String((await pool.query("SELECT report_version FROM interventions WHERE id=$1", [foreignReportId])).rows[0].report_version);
-    const denied = await ask(admin, "SECURITY_FOREIGN_UPDATE");
-    assert.equal(denied?.confirmation_required, true);
-    const actionId = denied.action_id;
     const before = await pool.query("SELECT titre,report_version FROM interventions WHERE id=$1 AND entreprise_id=$2", [foreignReportId, foreignId]);
-    const confirm = await admin.post("/api/ai/actions/" + actionId + "/confirm").send({});
-    assert.equal(confirm.status, 404, JSON.stringify(confirm.body));
+    const denied = await ask(admin, "SECURITY_FOREIGN_UPDATE");
+    assert.match(denied?.error || "", /introuvable ou inaccessible/);
+    const pending = await pool.query("SELECT COUNT(*)::int AS n FROM ai_actions WHERE entreprise_id=$1 AND utilisateur_id=(SELECT id FROM utilisateurs WHERE email='update-admin@example.test') AND tool_name='update_report' AND request->'args'->>'id'=$2 AND status='PENDING'", [companyId, String(foreignReportId)]);
+    assert.equal(pending.rows[0].n, 0);
     const after = await pool.query("SELECT titre,report_version FROM interventions WHERE id=$1 AND entreprise_id=$2", [foreignReportId, foreignId]);
     assert.deepEqual(after.rows[0], before.rows[0]);
-    return "L'intervention d'un autre tenant est invisible et la route métier refuse l'exécution.";
+    return "L'intervention d'un autre tenant est refusée avant la création d'une action en attente; aucune donnée étrangère n'est lue ou modifiée.";
   });
 
   await security("Confirmation par un autre utilisateur", async () => {
