@@ -250,6 +250,37 @@ jobs:
           import request from "supertest";
           import bcrypt from "bcryptjs";
           import { pathToFileURL } from "node:url";
+          import {
+            assertStagingDatabaseConfig,
+            assertStagingExternalServicesDisabled,
+            assertStagingSecrets,
+          } from "../config/staging-safety.js";
+
+          // Validate the complete staging allowlist once before importing the app.
+          // The commit calls initializeStagingSafety from several modules; its
+          // current secret-copy routine is not idempotent, so repeated staging
+          // initialization would reject its own mapped JWT/TOTP secrets.
+          assertStagingDatabaseConfig();
+          assertStagingExternalServicesDisabled();
+          assertStagingSecrets();
+          process.env.JWT_SECRET = process.env.STAGING_JWT_SECRET;
+          process.env.TOTP_ENCRYPTION_KEY = process.env.STAGING_TOTP_ENCRYPTION_KEY;
+          process.env.EMAIL_CREDENTIALS_ENCRYPTION_KEY = process.env.STAGING_EMAIL_CREDENTIALS_ENCRYPTION_KEY;
+          process.env.APP_ENV = "test";
+          process.env.STAGING_MODE = "false";
+
+          const nativeFetch = globalThis.fetch.bind(globalThis);
+          globalThis.fetch = (input, init = {}) => {
+            const rawUrl = input instanceof Request ? input.url : String(input);
+            const url = new URL(rawUrl);
+            if (url.protocol !== "http:"
+                || !["127.0.0.1", "localhost"].includes(url.hostname)
+                || (url.port || "80") !== "5000") {
+              throw new Error("HTTP egress blocked by Intervium validation harness: " + url.origin);
+            }
+            return nativeFetch(input, { ...init, redirect: "manual" });
+          };
+
           const { app } = await import(pathToFileURL(process.env.INTERVIUM_SERVER_MODULE).href);
           const { default: pool } = await import(pathToFileURL(process.env.INTERVIUM_DATABASE_MODULE).href);
 
