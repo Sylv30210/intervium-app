@@ -710,6 +710,36 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             id: Number(foreignTenantReport.body.id),
         }, aiContext);
         assert.match(crossTenantAiRead.error, /introuvable ou inaccessible/);
+        const crossTenantCreate = await runAiTool("create_report", {
+            client_id: Number(foreignTenantReportClient.rows[0].id), titre: "Création client autre entreprise",
+            creation_type: "PLANIFIEE", date_intervention: todayDate, donnees_rapport: {},
+        }, { ...aiContext, toolCallId: "integration-ai-create-report-cross-tenant" });
+        assert.equal(crossTenantCreate.confirmation_required, true);
+        await pool.query("DELETE FROM rate_limits WHERE limiter_key LIKE 'api:%'");
+        const crossTenantConfirmation = await agent.post("/api/ai/actions/" + crossTenantCreate.action_id + "/confirm").send({});
+        assert.equal(crossTenantConfirmation.status, 400);
+        const crossTenantAction = await pool.query("SELECT status FROM ai_actions WHERE id=$1", [crossTenantCreate.action_id]);
+        assert.equal(crossTenantAction.rows[0].status, "FAILED");
+        const crossTenantCreated = await pool.query("SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1 AND titre='Création client autre entreprise'", [firstCompany.rows[0].id]);
+        assert.equal(crossTenantCreated.rows[0].count, 0);
+
+        const unrelatedClient = await agent.post("/api/clients").send({ nom: "Client matériel étranger IA" }).expect(201);
+        const unrelatedEquipment = await agent.post("/api/equipements").send({
+            client_id: Number(unrelatedClient.body.id), type: "Pompe", marque: "Test", modele: "Autre client",
+        }).expect(201);
+        const mismatchedEquipmentCreate = await runAiTool("create_report", {
+            client_id: automaticClientId, equipement_id: Number(unrelatedEquipment.body.id),
+            titre: "Création avec équipement d'un autre client", creation_type: "PLANIFIEE",
+            date_intervention: todayDate, donnees_rapport: {},
+        }, { ...aiContext, toolCallId: "integration-ai-create-report-wrong-equipment" });
+        assert.equal(mismatchedEquipmentCreate.confirmation_required, true);
+        await pool.query("DELETE FROM rate_limits WHERE limiter_key LIKE 'api:%'");
+        const mismatchedEquipmentConfirmation = await agent.post("/api/ai/actions/" + mismatchedEquipmentCreate.action_id + "/confirm").send({});
+        assert.equal(mismatchedEquipmentConfirmation.status, 400);
+        const mismatchedEquipmentAction = await pool.query("SELECT status FROM ai_actions WHERE id=$1", [mismatchedEquipmentCreate.action_id]);
+        assert.equal(mismatchedEquipmentAction.rows[0].status, "FAILED");
+        const mismatchedEquipmentCreated = await pool.query("SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1 AND titre='Création avec équipement d'un autre client'", [firstCompany.rows[0].id]);
+        assert.equal(mismatchedEquipmentCreated.rows[0].count, 0);
 
         const clientUser = await pool.query(
             `INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version)
