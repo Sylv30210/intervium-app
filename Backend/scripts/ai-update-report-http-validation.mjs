@@ -8,8 +8,6 @@ import {
   assertStagingExternalServicesDisabled,
   assertStagingSecrets,
 } from "../config/staging-safety.js";
-import { AI_TOOL_DECLARATIONS } from "../services/ai-tools.js";
-
 assertStagingDatabaseConfig();
 assertStagingExternalServicesDisabled();
 assertStagingSecrets();
@@ -18,6 +16,7 @@ process.env.TOTP_ENCRYPTION_KEY = process.env.STAGING_TOTP_ENCRYPTION_KEY;
 process.env.EMAIL_CREDENTIALS_ENCRYPTION_KEY = process.env.STAGING_EMAIL_CREDENTIALS_ENCRYPTION_KEY;
 process.env.APP_ENV = "test";
 process.env.STAGING_MODE = "false";
+const { AI_TOOL_DECLARATIONS } = await import("../services/ai-tools.js");
 
 const nativeFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = (input, init = {}) => {
