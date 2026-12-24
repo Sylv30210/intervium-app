@@ -122,16 +122,20 @@ async function handleAction(name,args,ctx){
  }
  if(name==="update_report"){
   if(!["ADMIN","TECHNICIEN"].includes(ctx.user.role))return{error:"Seuls les administrateurs et techniciens peuvent modifier des interventions."};
+  const [permissionResult,interventionResult]=await Promise.all([
+   ctx.user.role==="TECHNICIEN"
+    ?pool.query("SELECT permissions FROM utilisateurs WHERE id=$1 AND entreprise_id=$2 AND role='TECHNICIEN'",[ctx.user.id,ctx.user.entreprise_id])
+    :Promise.resolve({rows:[]}),
+   pool.query("SELECT technicien_id,report_version FROM interventions WHERE id=$1 AND entreprise_id=$2",[positiveId(args.id),ctx.user.entreprise_id])
+  ]);
+  if(!interventionResult.rowCount)return{error:"Intervention introuvable ou inaccessible."};
   if(ctx.user.role==="TECHNICIEN"){
-   const [permissionResult,interventionResult]=await Promise.all([
-    pool.query("SELECT permissions FROM utilisateurs WHERE id=$1 AND entreprise_id=$2 AND role='TECHNICIEN'",[ctx.user.id,ctx.user.entreprise_id]),
-    pool.query("SELECT technicien_id FROM interventions WHERE id=$1 AND entreprise_id=$2",[positiveId(args.id),ctx.user.entreprise_id])
-   ]);
-   if(!interventionResult.rowCount)return{error:"Intervention introuvable ou inaccessible."};
    const own=Number(interventionResult.rows[0].technicien_id)===Number(ctx.user.id);
    const permissions=permissionResult.rows[0]?.permissions||{};
    if(!(own?permissions.edit_own_reports===true:permissions.edit_all_reports===true))return{error:"Vous n’êtes pas autorisé à modifier cette intervention."};
   }
+  if(args.expected_version===undefined)args={...args,expected_version:Number(interventionResult.rows[0].report_version)};
+  if(!Number.isSafeInteger(Number(args.expected_version))||Number(args.expected_version)<1)return{error:"Version de rapport invalide."};
  }
  if(s.mode==="deny_all")return{error:"Mode « Tout refuser » : aucune modification n'a été effectuée."};
  if(s.category_permissions?.[action.category]!==true)return{error:`La catégorie « ${action.category} » est désactivée dans les permissions IA.`};
