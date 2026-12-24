@@ -29,6 +29,7 @@ jobs:
       JWT_SECRET: integration-test-jwt-secret-at-least-32-characters
       RUN_INTEGRATION_TESTS: "true"
       NODE_ENV: test
+      API_RATE_LIMIT_MAX: "100000"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
