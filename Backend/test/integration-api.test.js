@@ -492,6 +492,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         }, { ...aiContext, toolCallId: "integration-ai-email-confirmation" });
         assert.equal(emailPendingAction.confirmation_required, true);
         assert.match(emailPendingAction.target, /client@example.test/);
+        await pool.query("DELETE FROM rate_limits WHERE limiter_key LIKE 'api:%'");
         await agent.post(`/api/ai/actions/${emailPendingAction.action_id}/reject`).send({}).expect(200);
         const rejectedReplay = await runAiTool("send_report", {
             id: reportActionResult.id, recipients: ["client@example.test"],
