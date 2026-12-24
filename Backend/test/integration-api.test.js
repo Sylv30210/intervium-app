@@ -117,6 +117,8 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         conversationId: null,
         toolCallId: "integration-ai-create-client",
     };
+    let originalAdminAgent;
+    let originalAdminUser;
     try {
         await agent.put("/api/ai/settings").send({
             mode: "deny_all",
@@ -526,8 +528,8 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(rejectedReplay.confirmation_required, undefined);
         assert.match(rejectedReplay.error, /déjà été refusée/);
 
-        const originalAdminAgent = agent;
-        const originalAdminUser = aiContext.user;
+        originalAdminAgent = agent;
+        originalAdminUser = aiContext.user;
         agent = emailAgent;
         aiContext.user = emailContext.user;
         await agent.put("/api/ai/settings").send({
