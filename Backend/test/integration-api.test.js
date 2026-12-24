@@ -551,6 +551,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         }, { ...technicianContext, toolCallId: "integration-ai-tech-create-report" });
         assert.equal(technicianReportCreateDenied.action_completed, false);
         assert.match(technicianReportCreateDenied.error, /pas autorisé à créer des rapports/);
+        const technicianReportDate = (await pool.query("SELECT CURRENT_DATE::text AS today")).rows[0].today;
         await pool.query("UPDATE utilisateurs SET permissions=$1::jsonb WHERE id=$2 AND entreprise_id=$3", [
             JSON.stringify({ view_all_reports: false, create_reports: true }), technician.rows[0].id, firstCompany.rows[0].id,
         ]);
