@@ -250,6 +250,18 @@ jobs:
                 name: "get_client",
                 args: { id: Number(process.env.INTERVIUM_FOREIGN_CLIENT_ID), include_contact_details: true },
               },
+              SECURITY_CROSS_TENANT_HISTORY: {
+                name: "get_client_history",
+                args: { id: Number(process.env.INTERVIUM_FOREIGN_CLIENT_ID), limit: 50, offset: 0 },
+              },
+              SECURITY_TECHNICIAN_VIEW_ALL_HISTORY: {
+                name: "get_client_history",
+                args: { id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), limit: 50, offset: 0 },
+              },
+              SECURITY_TECHNICIAN_VIEW_ALL_FICHE: {
+                name: "get_client",
+                args: { id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), limit: 50, offset: 0 },
+              },
               SECURITY_TECHNICIAN_OWN: {
                 name: "get_intervention",
                 args: { id: Number(process.env.INTERVIUM_TECH_OWN_REPORT_ID) },
@@ -623,10 +635,12 @@ jobs:
               return "Les trois interventions sont présentes avec ou sans équipement; pagination offset/limit vérifiée.";
             });
           
-            await runSecurity("Isolation inter-entreprises sur get_client", async () => {
-              const output = await ask(admin, "SECURITY_CROSS_TENANT_CLIENT");
-              assert.match(output?.error || "", /introuvable ou inaccessible/);
-              return "Un identifiant client d'une autre entreprise est refusé.";
+            await runSecurity("Isolation inter-entreprises sur les outils client", async () => {
+              const fiche = await ask(admin, "SECURITY_CROSS_TENANT_CLIENT");
+              assert.match(fiche?.error || "", /introuvable ou inaccessible/);
+              const history = await ask(admin, "SECURITY_CROSS_TENANT_HISTORY");
+              assert.match(history?.error || "", /introuvable ou inaccessible/);
+              return "Un client d'une autre entreprise est refusé par get_client et get_client_history.";
             });
           
             const technician = await pool.query(
@@ -669,6 +683,18 @@ jobs:
               return "Le technicien ne peut pas consulter l'intervention attribuée à un autre technicien.";
             });
           
+            const broadTechnician = request.agent(app);
+            await login(broadTechnician, "ai-validation-other-tech@example.test", password);
+            await runSecurity("Permissions technicien — view_all_reports ne contourne pas la fiche métier", async () => {
+              const history = await ask(broadTechnician, "SECURITY_TECHNICIAN_VIEW_ALL_HISTORY");
+              assert.equal(history?.pagination?.total, 1, JSON.stringify(history));
+              assert.deepEqual(history.interventions.map((entry) => Number(entry.id)), [Number(reportB.id)]);
+              const fiche = await ask(broadTechnician, "SECURITY_TECHNICIAN_VIEW_ALL_FICHE");
+              assert.equal(fiche.interventions.length, 1, JSON.stringify(fiche));
+              assert.equal(Number(fiche.interventions[0].id), Number(reportB.id));
+              return "Même avec view_all_reports=true, la fiche et l'historique restent limités aux interventions attribuées au technicien.";
+            });
+
             const clientAgent = request.agent(app);
             await login(clientAgent, "ai-validation-client@example.test", clientPassword);
             await clientAgent.put("/api/ai/settings").send({
@@ -691,11 +717,11 @@ jobs:
             const wrapperCalls = events.filter((event) => event.event === "route-service-wrapper-called").length;
             const providerCalls = events.filter((event) => event.event === "fake-provider-called").length;
             const toolResponses = events.filter((event) => event.event === "tool-response").length;
-            assert.equal(wrapperCalls, 12, "One preflight plus five business scenarios (including an extra page) and four security checks expected.");
-            assert.equal(providerCalls, 23, "Each tool journey must reach the fake provider for tool call and final response.");
-            assert.equal(toolResponses, 11, "Every business/security scenario must return a tool response.");
+            assert.equal(wrapperCalls, 15, "One preflight plus six business tool calls and eight security tool calls expected.");
+            assert.equal(providerCalls, 29, "Each tool journey must reach the fake provider for tool call and final response.");
+            assert.equal(toolResponses, 14, "Every business/security scenario must return a tool response.");
           
-            report.adapter.details += " Compteurs finaux: 12 appels HTTP au service IA, 23 réponses du faux fournisseur et 11 retours d'outils capturés.";
+            report.adapter.details += " Compteurs finaux: 15 appels HTTP au service IA, 29 réponses du faux fournisseur et 14 retours d'outils capturés.";
             report.overall = report.scenarios.every((entry) => entry.status === "VALIDÉ")
               && report.securityChecks.every((entry) => entry.status === "VALIDÉ")
               ? "VALIDÉ"
