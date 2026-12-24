@@ -499,16 +499,38 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             id: Number(ownPlanningReport.body.id),
         }, technicianContext);
         assert.equal(Number(aiOwnInterventionRead.intervention.id), Number(ownPlanningReport.body.id));
+        const classicOtherInterventionRead = await technicianAgent.get(
+            `/api/interventions/${Number(otherPlanningReport.body.id)}`
+        ).expect(200);
+        assert.equal(Number(classicOtherInterventionRead.body.id), Number(otherPlanningReport.body.id));
         const aiOtherInterventionRead = await runAiTool("get_intervention", {
             id: Number(otherPlanningReport.body.id),
         }, technicianContext);
-        assert.match(aiOtherInterventionRead.error, /introuvable ou inaccessible/);
+        assert.equal(Number(aiOtherInterventionRead.intervention.id), Number(otherPlanningReport.body.id));
         const aiTechnicianSearch = await runAiTool("search_interventions", {
-            query: "Planning IA technicien",
+            query: "Planning IA",
         }, technicianContext);
-        const aiSearchIds = aiTechnicianSearch.interventions.map((item) => Number(item.id));
+        let aiSearchIds = aiTechnicianSearch.interventions.map((item) => Number(item.id));
+        assert.ok(aiSearchIds.includes(Number(ownPlanningReport.body.id)));
+        assert.ok(aiSearchIds.includes(Number(otherPlanningReport.body.id)));
+        await pool.query(
+            "UPDATE utilisateurs SET permissions=$1::jsonb WHERE id=$2 AND entreprise_id=$3",
+            [JSON.stringify({ view_all_reports: false, create_clients: false, create_reports: false }), technician.rows[0].id, firstCompany.rows[0].id]
+        );
+        const restrictedOtherInterventionRead = await runAiTool("get_intervention", {
+            id: Number(otherPlanningReport.body.id),
+        }, technicianContext);
+        assert.match(restrictedOtherInterventionRead.error, /introuvable ou inaccessible/);
+        const restrictedTechnicianSearch = await runAiTool("search_interventions", {
+            query: "Planning IA",
+        }, technicianContext);
+        aiSearchIds = restrictedTechnicianSearch.interventions.map((item) => Number(item.id));
         assert.ok(aiSearchIds.includes(Number(ownPlanningReport.body.id)));
         assert.ok(!aiSearchIds.includes(Number(otherPlanningReport.body.id)));
+        await pool.query(
+            "UPDATE utilisateurs SET permissions=$1::jsonb WHERE id=$2 AND entreprise_id=$3",
+            [JSON.stringify({ view_all_reports: true, create_clients: false, create_reports: false }), technician.rows[0].id, firstCompany.rows[0].id]
+        );
         const aiPlanningIds = aiTechnicianPlanning.interventions.map((item) => Number(item.id));
         assert.ok(aiPlanningIds.includes(Number(ownPlanningReport.body.id)));
         assert.ok(!aiPlanningIds.includes(Number(otherPlanningReport.body.id)));
