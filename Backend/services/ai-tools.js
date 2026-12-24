@@ -113,6 +113,13 @@ async function summary(name,a,user){
 async function execute(name,args,ctx){const action=ACTIONS[name];const path=action.path(args);if(path.includes("/null"))throw new Error("Identifiant invalide.");const body=action.method==="DELETE"||action.method==="HEAD"?undefined:Object.fromEntries(Object.entries(args).filter(([key])=>key!=="id"));if(name==="create_report"&&!body.statut)body.statut=body.creation_type==="RAPPORT_DIRECT"?"TERMINEE":"PLANIFIEE";const r=await callInterviumApi({user:ctx.user,baseUrl:ctx.baseUrl,origin:ctx.origin,method:action.method,path,body});return{http_status:r.status,result:compact(r.data??{success:true})};}
 async function handleAction(name,args,ctx){
  const action=ACTIONS[name],s=await settings(ctx.user);
+ if(name==="create_report"){
+  if(!["ADMIN","TECHNICIEN"].includes(ctx.user.role))return{error:"Seuls les administrateurs et techniciens peuvent créer des rapports."};
+  if(ctx.user.role==="TECHNICIEN"){
+   const permissions=await pool.query("SELECT permissions FROM utilisateurs WHERE id=$1 AND entreprise_id=$2 AND role='TECHNICIEN'",[ctx.user.id,ctx.user.entreprise_id]);
+   if(permissions.rows[0]?.permissions?.create_reports!==true)return{error:"Vous n’êtes pas autorisé à créer des rapports."};
+  }
+ }
  if(s.mode==="deny_all")return{error:"Mode « Tout refuser » : aucune modification n'a été effectuée."};
  if(s.category_permissions?.[action.category]!==true)return{error:`La catégorie « ${action.category} » est désactivée dans les permissions IA.`};
  const info=await summary(name,args,ctx.user),callId=ctx.toolCallId||null;
