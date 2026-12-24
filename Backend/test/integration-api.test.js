@@ -109,6 +109,8 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
     const aiUser = { ...aiSession.rows[0], home_entreprise_id: aiSession.rows[0].entreprise_id };
     const internalServer = app.listen(0, "127.0.0.1");
     await new Promise((resolve) => internalServer.once("listening", resolve));
+    const previousPort = process.env.PORT;
+    process.env.PORT = String(internalServer.address().port);
     const aiContext = {
         user: aiUser,
         baseUrl: `http://127.0.0.1:${internalServer.address().port}`,
@@ -748,6 +750,8 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(singleCreatedClient.rows[0].count, 1);
     } finally {
         await new Promise((resolve) => internalServer.close(resolve));
+        if (previousPort === undefined) delete process.env.PORT;
+        else process.env.PORT = previousPort;
     }
 
     const supportSecret = generateSecret();
