@@ -298,6 +298,11 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         const noEquipmentConfirmation = await agent.post("/api/ai/actions/" + noEquipmentReport.action_id + "/confirm").send({}).expect(200);
         assert.equal(noEquipmentConfirmation.body.action.status, "EXECUTED");
         const noEquipmentReportId = Number(noEquipmentConfirmation.body.action.result.result.id);
+        const firstReportNumber = reportActionResult.numero_rapport.split("-");
+        const laterReportNumber = noEquipmentConfirmation.body.action.result.result.numero_rapport.split("-");
+        assert.equal(laterReportNumber[0], firstReportNumber[0]);
+        assert.equal(Number(laterReportNumber[1]), Number(firstReportNumber[1]) + 2,
+            "The annual sequence must increment even when an intervening is later deleted.");
 
         const completeClientFiche = await runAiTool("get_client", {
             id: automaticClientId, limit: 50, offset: 0,
