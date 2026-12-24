@@ -592,7 +592,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         ]);
         const authorizedTechnicianReport = await runAiTool("create_report", {
             client_id: automaticClientId, titre: "Rapport autorisé technicien", creation_type: "PLANIFIEE",
-            statut: "PLANIFIEE", date_intervention: todayDate, donnees_rapport: {},
+            statut: "PLANIFIEE", date_intervention: technicianReportDate, donnees_rapport: {},
         }, { ...technicianContext, toolCallId: "integration-ai-tech-create-report-authorized" });
         assert.equal(authorizedTechnicianReport.confirmation_required, true);
         const authorizedTechnicianConfirmation = await technicianAgent.post("/api/ai/actions/" + authorizedTechnicianReport.action_id + "/confirm").send({}).expect(200);
@@ -602,7 +602,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
 
         const revokedTechnicianReport = await runAiTool("create_report", {
             client_id: automaticClientId, titre: "Rapport permission révoquée", creation_type: "PLANIFIEE",
-            statut: "PLANIFIEE", date_intervention: todayDate, donnees_rapport: {},
+            statut: "PLANIFIEE", date_intervention: technicianReportDate, donnees_rapport: {},
         }, { ...technicianContext, toolCallId: "integration-ai-tech-create-report-revoked" });
         assert.equal(revokedTechnicianReport.confirmation_required, true);
         await pool.query("UPDATE utilisateurs SET permissions=$1::jsonb WHERE id=$2 AND entreprise_id=$3", [
@@ -627,12 +627,12 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         const ownPlanningReport = await agent.post("/api/interventions").send({
             client_id: automaticClientId,
             titre: "Planning IA technicien connecté", creation_type: "PLANIFIEE",
-            statut: "PLANIFIEE", date_intervention: todayDate, donnees_rapport: {},
+            statut: "PLANIFIEE", date_intervention: technicianReportDate, donnees_rapport: {},
         }).expect(201);
         const otherPlanningReport = await agent.post("/api/interventions").send({
             client_id: automaticClientId,
             titre: "Planning IA autre technicien", creation_type: "PLANIFIEE",
-            statut: "PLANIFIEE", date_intervention: todayDate, donnees_rapport: {},
+            statut: "PLANIFIEE", date_intervention: technicianReportDate, donnees_rapport: {},
         }).expect(201);
         await pool.query(
             "UPDATE interventions SET technicien_id=$1 WHERE id=$2 AND entreprise_id=$3",
