@@ -61,3 +61,63 @@ test("retries transient provider failures and returns the successful response", 
     assert.equal(calls, 3);
     assert.equal(result.reply, "Réponse simulée pour le test.");
 });
+
+
+test("does not retry definitive provider errors", async () => {
+    let calls = 0;
+    const clientOverride = fakeClient(async () => {
+        calls += 1;
+        throw Object.assign(new Error("invalid request"), { status: 400 });
+    });
+    await assert.rejects(
+        generateAiReply({ message: "test", user, clientOverride }),
+        (error) => error.code === "AI_UNAVAILABLE" && error.upstreamStatus === 400,
+    );
+    assert.equal(calls, 1);
+});
+
+test("caps all transient retries at four provider attempts per message", async () => {
+    let calls = 0;
+    const clientOverride = fakeClient(async () => {
+        calls += 1;
+        throw Object.assign(new Error("temporarily unavailable"), { status: 503 });
+    });
+    await assert.rejects(
+        generateAiReply({ message: "test", user, clientOverride }),
+        (error) => error.code === "AI_ATTEMPT_LIMIT" && error.status === 503,
+    );
+    assert.equal(calls, 4);
+});
+
+test("shares the four-attempt budget across tool rounds and retries", async () => {
+    let calls = 0;
+    const clientOverride = fakeClient(async () => {
+        calls += 1;
+        if (calls === 2 || calls === 4) {
+            throw Object.assign(new Error("temporarily unavailable"), { status: 503 });
+        }
+        return { functionCalls: [{ name: "not_a_real_tool", args: {} }] };
+    });
+    await assert.rejects(
+        generateAiReply({ message: "test", user, clientOverride }),
+        (error) => error.code === "AI_ATTEMPT_LIMIT" && error.status === 503,
+    );
+    assert.equal(calls, 4);
+});
+
+test("returns only token counts explicitly supplied by Gemini", async () => {
+    const clientOverride = fakeClient(async () => ({
+        text: "Réponse simulée.",
+        usageMetadata: { promptTokenCount: 123, candidatesTokenCount: 45, totalTokenCount: 168 },
+    }));
+    const result = await generateAiReply({ message: "test", user, clientOverride });
+    assert.deepEqual(result.providerAttempts, [{
+        attemptNumber: 1,
+        outcome: "SUCCESS",
+        promptTokens: 123,
+        candidateTokens: 45,
+        totalTokens: 168,
+        thoughtsTokens: null,
+        cachedTokens: null,
+    }]);
+});
