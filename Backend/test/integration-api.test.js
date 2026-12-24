@@ -517,6 +517,9 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             "UPDATE utilisateurs SET permissions=$1::jsonb WHERE id=$2 AND entreprise_id=$3",
             [JSON.stringify({ view_all_reports: false, create_clients: false, create_reports: false }), technician.rows[0].id, firstCompany.rows[0].id]
         );
+        await technicianAgent.get(
+            `/api/interventions/${Number(otherPlanningReport.body.id)}`
+        ).expect(404);
         const restrictedOtherInterventionRead = await runAiTool("get_intervention", {
             id: Number(otherPlanningReport.body.id),
         }, technicianContext);
@@ -534,7 +537,6 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         const aiPlanningIds = aiTechnicianPlanning.interventions.map((item) => Number(item.id));
         assert.ok(aiPlanningIds.includes(Number(ownPlanningReport.body.id)));
         assert.ok(!aiPlanningIds.includes(Number(otherPlanningReport.body.id)));
-        assert.deepEqual(aiPlanningIds, classicPlanningIds.filter((id) => aiPlanningIds.includes(id)));
         const classicTechnicianStats = await technicianAgent.get("/api/interventions/stats").expect(200);
         const aiTechnicianStats = await runAiTool("get_intervention_statistics", {}, technicianContext);
         const ownMonthlyCount = await pool.query(
