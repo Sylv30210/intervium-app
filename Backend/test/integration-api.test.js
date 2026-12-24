@@ -526,6 +526,8 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(rejectedReplay.confirmation_required, undefined);
         assert.match(rejectedReplay.error, /déjà été refusée/);
 
+        const originalAdminAgent = agent;
+        const originalAdminUser = aiContext.user;
         agent = emailAgent;
         aiContext.user = emailContext.user;
         await agent.put("/api/ai/settings").send({
@@ -888,11 +890,16 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
     await secondAdminAgent.post("/api/auth/login")
         .send({ email: "admin-a@example.test", password, totp_code: await generate({ secret: adminTotpSecret }) })
         .expect(200);
+    agent = originalAdminAgent;
+    aiContext.user = originalAdminUser;
+    await pool.query("DELETE FROM rate_limits WHERE limiter_key LIKE 'api:%'");
     const activeSessions = await agent.get("/api/auth/sessions").expect(200);
     const otherAdminSession = activeSessions.body.sessions.find((session) => !session.current);
     assert.ok(otherAdminSession);
     await agent.delete(`/api/auth/sessions/${otherAdminSession.id}`).expect(204);
     await secondAdminAgent.get("/api/auth/me").expect(401);
+    agent = emailAgent;
+    aiContext.user = emailContext.user;
 
     const today = await pool.query("SELECT CURRENT_DATE::TEXT AS date");
     const reportYear = today.rows[0].date.slice(0, 4);
