@@ -102,7 +102,7 @@ async function main() {
   const declaration = AI_TOOL_DECLARATIONS.find(x => x.name === "update_report");
   assert.ok(declaration, "update_report declaration missing");
   assert.deepEqual(declaration.parametersJsonSchema.required, ["id"]);
-  assert.equal(declaration.parametersJsonSchema.additionalProperties, false);
+  assert.equal(declaration.parametersJsonSchema.additionalProperties, undefined);
   assert.ok(declaration.parametersJsonSchema.properties.compte_rendu);
   assert.ok(declaration.parametersJsonSchema.properties.expected_version);
 
