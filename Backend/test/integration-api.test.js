@@ -708,6 +708,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
     await agent.put(`/api/clients/${created.body.id}`).send({ nom: "Client modifié", email: "client@example.test", report_emails: [] }).expect(200);
     const equipment = await agent.post("/api/equipements").send({ client_id: created.body.id, type: "Pompe", numero_serie: "TEST-001" }).expect(201);
     await agent.put(`/api/equipements/${equipment.body.id}`).send({ client_id: created.body.id, type: "Pompe révisée", numero_serie: "TEST-001" }).expect(200);
+    const notificationBaseline = (await agent.get("/api/notifications").expect(200)).body.pagination.total;
     const intervention = await agent.post("/api/interventions").send({
         client_id: created.body.id,
         equipement_id: equipment.body.id,
@@ -748,7 +749,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
     assert.ok(planning.body.items.some((item) => item.id === laterReport.id));
     const notifications = await agent.get("/api/notifications").expect(200);
     assert.equal(notifications.body.items[0].type, "INTERVENTION_SOON");
-    assert.equal(notifications.body.pagination.total, laterReports.length + 1);
+    assert.equal(notifications.body.pagination.total, notificationBaseline + laterReports.length + 1);
     const photoBuffer = await sharp({
         create: { width: 8, height: 12, channels: 3, background: "#2563eb" },
     }).png().toBuffer();
