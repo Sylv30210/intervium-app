@@ -289,7 +289,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.deepEqual(clientFicheWithoutQuotePermission.devis, []);
         await agent.put("/api/ai/settings").send({
             mode: "allow_all",
-            category_permissions: { clients: true, equipements: true, interventions: true, modeles: true, documents: true, equipe: true, parametres: true },
+            category_permissions: { clients: true, equipements: true, interventions: true, modeles: true, documents: true, equipe: true, parametres: false },
         }).expect(200);
 
         const historyPageOne = await runAiTool("get_client_history", {
