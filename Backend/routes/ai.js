@@ -144,6 +144,23 @@ router.delete("/conversations/:id", async (req, res) => {
     res.status(204).send();
 });
 
+async function persistAiProviderAttempts({ entrepriseId, userId, attempts = [] }) {
+    for (const attempt of attempts) {
+        await pool.query(
+            `INSERT INTO ai_usage
+                (entreprise_id,utilisateur_id,modele,tentative,resultat,upstream_status,code_erreur,
+                 prompt_tokens,candidate_tokens,total_tokens,thoughts_tokens,cached_tokens)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+            [
+                entrepriseId, userId, aiModelName(), attempt.attemptNumber, attempt.outcome,
+                attempt.upstreamStatus ?? null, attempt.errorCode ?? null,
+                attempt.promptTokens ?? null, attempt.candidateTokens ?? null, attempt.totalTokens ?? null,
+                attempt.thoughtsTokens ?? null, attempt.cachedTokens ?? null,
+            ]
+        );
+    }
+}
+
 async function sendMessage(req, res, conversationId) {
     const message = typeof req.body?.message === "string" ? redactAiSensitiveText(req.body.message.trim()) : "";
     if (!message) return res.status(400).json({ error: "Le message est requis.", code: "AI_INVALID_MESSAGE" });
@@ -156,6 +173,8 @@ async function sendMessage(req, res, conversationId) {
     const entrepriseId = req.user.entreprise_id;
     let conversation = null;
     let assistantMessageSaved = false;
+    let usagePersisted = false;
+    let providerAttempts = [];
     try {
         conversation = conversationId ? await ownedConversation(conversationId, req.user) : await createConversation(req.user, titleFor(message));
         if (!conversation) return res.status(404).json({ error: "Conversation introuvable." });
@@ -165,14 +184,25 @@ async function sendMessage(req, res, conversationId) {
             ? message + "\n\nContexte demandé : intervention #" + interventionId + ". Utilise get_intervention avec cet identifiant avant de répondre."
             : message;
         const result = await generateAiReply({ message: prompt, history, user: req.user, conversationId: conversation.id, baseUrl: undefined, origin: req.get("origin") || undefined });
+        providerAttempts = result.providerAttempts || [];
         const safeReply = redactAiSensitiveText(result.reply);
         await pool.query("INSERT INTO ai_messages (conversation_id,role,content,metadata) VALUES ($1,'assistant',$2,$3::jsonb)", [conversation.id, safeReply, JSON.stringify({ tool_calls: result.toolCalls, intervention_id: interventionId })]);
         assistantMessageSaved = true;
         await pool.query("UPDATE ai_conversations SET titre=CASE WHEN titre='Nouvelle conversation' THEN $1 ELSE titre END, updated_at=NOW() WHERE id=$2", [titleFor(message), conversation.id]);
-        await pool.query("INSERT INTO ai_usage (entreprise_id,utilisateur_id,modele) VALUES ($1,$2,$3)", [entrepriseId, req.user.id, aiModelName()]);
+        await persistAiProviderAttempts({ entrepriseId, userId: req.user.id, attempts: providerAttempts });
+        usagePersisted = true;
         return res.status(conversationId ? 200 : 201).json({ reply: safeReply, conversation: { ...conversation, titre: conversation.titre === "Nouvelle conversation" ? titleFor(message) : conversation.titre } });
     } catch (error) {
         const serviceError = error instanceof AiServiceError ? error : new AiServiceError("Intervium AI est temporairement indisponible.");
+        providerAttempts = error?.providerAttempts || providerAttempts;
+        if (!usagePersisted && providerAttempts.length) {
+            try {
+                await persistAiProviderAttempts({ entrepriseId, userId: req.user.id, attempts: providerAttempts });
+                usagePersisted = true;
+            } catch (usageError) {
+                console.error("Impossible de conserver les métriques d’utilisation IA", { code: usageError.code });
+            }
+        }
         if (conversation && !assistantMessageSaved) {
             try {
                 await pool.query("INSERT INTO ai_messages (conversation_id,role,content) VALUES ($1,$2,$3)", [conversation.id, "assistant", serviceError.message]);
