@@ -522,7 +522,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         await emailAgent.post("/api/ai/actions/" + emailPendingAction.action_id + "/reject").send({}).expect(200);
         const rejectedReplay = await runAiTool("send_report", {
             id: reportActionResult.id, recipients: ["client@example.test"],
-        }, { ...aiContext, toolCallId: "integration-ai-email-confirmation" });
+        }, emailContext);
         assert.equal(rejectedReplay.confirmation_required, undefined);
         assert.match(rejectedReplay.error, /déjà été refusée/);
 
