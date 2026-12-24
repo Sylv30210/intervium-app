@@ -134,7 +134,9 @@ async function main() {
   const initial = await pool.query("SELECT report_version,compte_rendu,titre FROM interventions WHERE id=$1 AND entreprise_id=$2", [targetId, companyId]);
   const initialVersion = Number(initial.rows[0].report_version);
   process.env.INTERVIUM_UPDATE_TARGET_ID = String(targetId);
+  process.env.INTERVIUM_UPDATE_INITIAL_VERSION = String(initialVersion);
   process.env.INTERVIUM_UPDATE_VERSION = String(initialVersion);
+  process.env.INTERVIUM_UPDATE_LOCKED_VERSION = String((await pool.query("SELECT report_version FROM interventions WHERE id=$1", [lockedId])).rows[0].report_version);
   process.env.INTERVIUM_UPDATE_TECH_OWN_ID = String(techOwnId);
   process.env.INTERVIUM_UPDATE_TECH_OTHER_ID = String(techOtherId);
   process.env.INTERVIUM_UPDATE_LOCKED_ID = String(lockedId);
@@ -224,6 +226,7 @@ async function main() {
   const otherTech = await pool.query("INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version,permissions) VALUES($1,'AI Other Update Technician','update-other-tech@example.test',$2,'TECHNICIEN',$3,$4::jsonb) RETURNING id", [companyId, hash, "2026-07-17", JSON.stringify({ edit_own_reports: true, edit_all_reports: false })]);
   await pool.query("UPDATE interventions SET technicien_id=$1 WHERE id=$2", [tech.rows[0].id, techOwnId]);
   await pool.query("UPDATE interventions SET technicien_id=$1 WHERE id=$2", [otherTech.rows[0].id, techOtherId]);
+  process.env.INTERVIUM_UPDATE_TECH_OWN_VERSION = String((await pool.query("SELECT report_version FROM interventions WHERE id=$1", [techOwnId])).rows[0].report_version);
   const techAgent = request.agent(app);
   await login(techAgent, "update-tech@example.test", password);
   await configureAi(techAgent);
