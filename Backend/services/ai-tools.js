@@ -153,7 +153,12 @@ async function handleAction(name,args,ctx){
  if(s.mode==="ask_each"||action.alwaysConfirm||ctx.forceConfirmation===true)return{confirmation_required:true,action_id:row.id,status:row.status,...info,message:"En attente de confirmation. L'action n'a pas été exécutée."};
  const claim=await pool.query("UPDATE ai_actions SET status='EXECUTING',confirmed_at=NOW() WHERE id=$1 AND status='PENDING' RETURNING id",[row.id]);
  if(!claim.rowCount)return{action_in_progress:true,action_id:row.id,...info};
- try{const result=await execute(name,args,ctx);await pool.query("UPDATE ai_actions SET status='EXECUTED',result=$1::jsonb,completed_at=NOW() WHERE id=$2",[JSON.stringify(result),row.id]);return{action_completed:true,action_id:row.id,...info,...result};}
+ try{
+  const result=await execute(name,args,ctx);
+  await pool.query("UPDATE ai_actions SET status='EXECUTED',result=$1::jsonb,completed_at=NOW() WHERE id=$2",[JSON.stringify(result),row.id]);
+  await persistActionResultToConversation(ctx.conversationId,row.id,name,{args},result);
+  return{action_completed:true,action_id:row.id,...info,...result};
+ }
  catch(e){await pool.query("UPDATE ai_actions SET status='FAILED',error_message=$1,completed_at=NOW() WHERE id=$2",[String(e.message).slice(0,500),row.id]);return{action_completed:false,action_id:row.id,error:e.message};}
 }
 export function buildConfirmedActionMessage(toolName, request, result) {
@@ -183,6 +188,17 @@ export function buildConfirmedActionMessage(toolName, request, result) {
  return `${label}${safeTarget?` « ${safeTarget} »`:resourceId?` #${resourceId}`:""} : ${verbs[toolName]||"exécutée"} avec succès${resourceId?` (ID ${resourceId})`:""}. Cette action a déjà été exécutée ; ne la répète pas.`;
 }
 
+async function persistActionResultToConversation(conversationId,actionId,toolName,request,result){
+ if(!conversationId)return;
+ try{
+  const content=buildConfirmedActionMessage(toolName,request,result);
+  await pool.query("INSERT INTO ai_messages (conversation_id,role,content,metadata) VALUES ($1,'assistant',$2,$3::jsonb)",[conversationId,content,JSON.stringify({ai_action_id:actionId,tool_name:toolName,action_status:"EXECUTED"})]);
+  await pool.query("UPDATE ai_conversations SET updated_at=NOW() WHERE id=$1",[conversationId]);
+ }catch(error){
+  console.error("Impossible de conserver le résultat de confirmation IA",{code:error.code});
+ }
+}
+
 export async function confirmAiAction(id,ctx){
  const allowed=await pool.query("SELECT category,created_at < NOW() - INTERVAL '15 minutes' AS expired FROM ai_actions WHERE id=$1 AND entreprise_id=$2 AND utilisateur_id=$3 AND status='PENDING'",[id,ctx.user.entreprise_id,ctx.user.id]);
  if(!allowed.rowCount)return{status:404,error:"Action en attente introuvable."};
@@ -199,15 +215,7 @@ export async function confirmAiAction(id,ctx){
  try{
   const result=await execute(tool_name,args,ctx);
   await pool.query("UPDATE ai_actions SET status='EXECUTED',result=$1::jsonb,completed_at=NOW() WHERE id=$2",[JSON.stringify(result),id]);
-  if(conversation_id){
-   try{
-    const content=buildConfirmedActionMessage(tool_name,request,result);
-    await pool.query("INSERT INTO ai_messages (conversation_id,role,content,metadata) VALUES ($1,'assistant',$2,$3::jsonb)",[conversation_id,content,JSON.stringify({ai_action_id:id,tool_name,action_status:"EXECUTED"})]);
-    await pool.query("UPDATE ai_conversations SET updated_at=NOW() WHERE id=$1",[conversation_id]);
-   }catch(persistenceError){
-    console.error("Impossible de conserver le résultat de confirmation IA",{code:persistenceError.code});
-   }
-  }
+  await persistActionResultToConversation(conversation_id,id,tool_name,request,result);
   return{status:200,action:{id,status:"EXECUTED",result}};
  }
  catch(e){await pool.query("UPDATE ai_actions SET status='FAILED',error_message=$1,completed_at=NOW() WHERE id=$2",[String(e.message).slice(0,500),id]);return{status:e.status||500,error:e.message,action:{id,status:"FAILED"}};}

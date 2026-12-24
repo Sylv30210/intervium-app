@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateAiReply } from "../services/ai.js";
+import { buildConfirmedActionMessage } from "../services/ai-tools.js";
 
 const user = { id: 1, entreprise_id: 1, role: "ADMIN" };
 const fakeClient = (generateContent) => ({ models: { generateContent } });
@@ -162,4 +163,16 @@ test("returns tool results using Gemini's output envelope and matching function-
     assert.equal(calls, 2);
     assert.equal(runnerCalls, 1);
     assert.equal(result.reply, "J'ai trouvé le client Dupont Louis.");
+});
+
+
+test("records a confirmed client creation as completed context without copying private contact fields", () => {
+    const message = buildConfirmedActionMessage(
+        "create_client",
+        { args: { nom: "Dupont Louis", email: "private@example.test" } },
+        { http_status: 201, result: { id: "29", nom: "Dupont Louis", email: "private@example.test" } },
+    );
+    assert.match(message, /Client « Dupont Louis » : créé avec succès \(ID 29\)/);
+    assert.match(message, /Cette action a déjà été exécutée/);
+    assert.doesNotMatch(message, /private@example\.test/);
 });
