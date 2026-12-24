@@ -7,10 +7,7 @@ process.env.DB_USER ||= "test";
 process.env.DB_PASSWORD ||= "test";
 process.env.DB_NAME ||= "test";
 
-const previousApiRateLimitMax = process.env.API_RATE_LIMIT_MAX;
-delete process.env.API_RATE_LIMIT_MAX;
-const { apiRateLimit, createInMemoryRateLimiter, createPersistentRateLimiter } = await import("../middleware/security.js?default-rate-limit-test");
-if (previousApiRateLimitMax !== undefined) process.env.API_RATE_LIMIT_MAX = previousApiRateLimitMax;
+const { apiRateLimit, createInMemoryRateLimiter, createPersistentRateLimiter } = await import("../middleware/security.js");
 const { default: pool } = await import("../config/database.js");
 const jwt = (await import("jsonwebtoken")).default;
 process.env.JWT_SECRET ||= "test-jwt-secret-long-enough-for-tests";
