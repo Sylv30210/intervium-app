@@ -132,6 +132,7 @@ async function main() {
   });
   const initial = await pool.query("SELECT report_version,updated_at,modele_rapport_id FROM interventions WHERE id=$1 AND entreprise_id=$2", [targetId, companyId]);
   assert.equal(Number(initial.rows[0].modele_rapport_id), templateId);
+  const reportNumber = (await pool.query("SELECT numero_rapport FROM interventions WHERE id=$1 AND entreprise_id=$2", [targetId, companyId])).rows[0].numero_rapport;
 
   await scenario("1. L'IA identifie l'intervention et récupère son modèle", async () => {
     const start = events().length;
@@ -198,8 +199,12 @@ async function main() {
     assert.match(extracted.stdout, /AI_PDF_CONTENT_MARKER_2026/);
     assert.match(extracted.stdout, /Contenu unique du modèle PDF/);
     assert.match(extracted.stdout, /AI_PDF_FOOTER_MARKER/);
-    assert.match(extracted.stdout, /AI_PDF_TARGET_REPORT/);
-    report.pdfEvidence = { filename: confirmationResult.result.filename, downloadPath: confirmationResult.result.download_path, bytes: response.body.length, magic: response.body.subarray(0, 5).toString("ascii"), extractedText: extracted.stdout };
+    assert.match(extracted.stdout, new RegExp("RAPPORT N° " + reportNumber));
+    assert.match(extracted.stdout, /AI PDF Validation Template/);
+    const info = spawnSync("pdfinfo", [process.env.INTERVIUM_PDF_FILE], { encoding: "utf8" });
+    assert.equal(info.status, 0, info.stderr || "pdfinfo failed");
+    assert.match(info.stdout, /Title:\s+Rapport - AI_PDF_TARGET_REPORT/);
+    report.pdfEvidence = { filename: confirmationResult.result.filename, downloadPath: confirmationResult.result.download_path, reportNumber, bytes: response.body.length, magic: response.body.subarray(0, 5).toString("ascii"), extractedText: extracted.stdout, metadata: info.stdout };
     return "Le téléchargement HTTP fournit un PDF valide; pdftotext retrouve le titre, le champ et les données du modèle ainsi que le pied de page.";
   });
 
