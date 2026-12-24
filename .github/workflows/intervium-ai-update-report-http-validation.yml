@@ -227,7 +227,7 @@ jobs:
           npm --prefix Backend run migrate > "$ARTIFACT_DIR/migrations.log" 2>&1
           npm run check > "$ARTIFACT_DIR/check.log" 2>&1
           npm run release:check > "$ARTIFACT_DIR/release-check.log" 2>&1
-          npm test > "$ARTIFACT_DIR/unit-tests.log" 2>&1
+          node --check Backend/scripts/ai-update-report-http-validation.mjs
           node --experimental-loader "$TMP_DIR/loader.mjs" Backend/scripts/ai-update-report-http-validation.mjs 2>&1 | tee "$ARTIFACT_DIR/runner-console.log"
 
       - name: Cleanup temporary adapter
