@@ -526,6 +526,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(rejectedReplay.confirmation_required, undefined);
         assert.match(rejectedReplay.error, /déjà été refusée/);
 
+        await pool.query("DELETE FROM rate_limits WHERE limiter_key LIKE 'api:%'");
         await agent.put("/api/ai/settings").send({
             mode: "ask_each",
             category_permissions: { clients: true, equipements: true, interventions: true, modeles: true, documents: true, equipe: true, parametres: true },
