@@ -221,8 +221,9 @@ jobs:
           import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
           import request from "supertest";
           import bcrypt from "bcryptjs";
-          import { app } from "./unused-placeholder.mjs".replace("./unused-placeholder.mjs", process.env.INTERVIUM_SERVER_MODULE);
-          import pool from "./unused-placeholder.mjs".replace("./unused-placeholder.mjs", process.env.INTERVIUM_DATABASE_MODULE);
+          import { pathToFileURL } from "node:url";
+          const { app } = await import(pathToFileURL(process.env.INTERVIUM_SERVER_MODULE).href);
+          const { default: pool } = await import(pathToFileURL(process.env.INTERVIUM_DATABASE_MODULE).href);
 
           const sha = process.env.INTERVIUM_REFERENCE_SHA;
           const resultFile = process.env.INTERVIUM_RESULTS_FILE;
@@ -435,10 +436,6 @@ jobs:
             await pool.end().catch(() => {});
           }
           TESTS
-
-          # Resolve imports in the temporary runner without changing application files.
-          sed -i "s|process.env.INTERVIUM_SERVER_MODULE|'${GITHUB_WORKSPACE}/Backend/server.js'|" "$TMP_DIR/run-http-scenarios.mjs"
-          sed -i "s|process.env.INTERVIUM_DATABASE_MODULE|'${GITHUB_WORKSPACE}/Backend/config/database.js'|" "$TMP_DIR/run-http-scenarios.mjs"
 
           export INTERVIUM_SERVER_MODULE="$GITHUB_WORKSPACE/Backend/server.js"
           export INTERVIUM_DATABASE_MODULE="$GITHUB_WORKSPACE/Backend/config/database.js"
