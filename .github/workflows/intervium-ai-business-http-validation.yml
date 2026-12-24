@@ -54,13 +54,13 @@ jobs:
       AI_DAILY_USER_LIMIT: "100"
       AI_DAILY_COMPANY_LIMIT: "1000"
 
-      INTERVIUM_REFERENCE_SHA: aba1b622995c4314aa9e229cb54969a03766abe3
+      INTERVIUM_REFERENCE_SHA: b251886f280946b6656967b7f43f2eb355eb51bc
 
     steps:
       - name: Checkout exact reference commit
         uses: actions/checkout@v4
         with:
-          ref: aba1b622995c4314aa9e229cb54969a03766abe3
+          ref: b251886f280946b6656967b7f43f2eb355eb51bc
           fetch-depth: 1
           persist-credentials: false
 
@@ -150,6 +150,14 @@ jobs:
             "3. Recherche des interventions",
             "4. Consultation du détail d'une intervention",
             "5. Historique client toutes machines confondues",
+            "6. Demande incomplète",
+            "7. Client ambigu",
+            "8. Création intervention — confirmation",
+            "9. Vérification avant confirmation",
+            "10. Refus de création",
+            "11. Exécution après confirmation",
+            "12. Vérification SQL et route métier",
+            "13. Rejeu de confirmation",
           ];
           writeFileSync(process.env.INTERVIUM_RESULTS_FILE, JSON.stringify({
             referenceSha: process.env.INTERVIUM_REFERENCE_SHA,
@@ -216,7 +224,7 @@ jobs:
               Array.isArray(entry?.parts) ? entry.parts.map((part) => part?.text).filter((value) => typeof value === "string") : []
             );
             return texts.findLast((value) =>
-              /SCENARIO_[1-5]_|SECURITY_(CROSS_TENANT|TECHNICIAN_|CLIENT_)/.test(value)
+              /SCENARIO_[1-8]_|SECURITY_(CROSS_TENANT|TECHNICIAN_|CLIENT_)/.test(value)
             ) || texts.at(-1) || "";
           }
           
@@ -245,6 +253,14 @@ jobs:
               SCENARIO_5_CLIENT_HISTORY_PAGE_2: {
                 name: "get_client_history",
                 args: { id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), limit: 2, offset: 2 },
+              },
+              SCENARIO_3_CREATE_REPORT: {
+                name: "create_report",
+                args: { client_id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), equipement_id: Number(process.env.INTERVIUM_FIXTURE_EQUIPMENT_ID), titre: "AIH_CREATE_REPORT_CONFIRMED", creation_type: "PLANIFIEE", statut: "PLANIFIEE", date_intervention: "2026-12-24", donnees_rapport: {} },
+              },
+              SCENARIO_5_CREATE_REPORT_REJECT: {
+                name: "create_report",
+                args: { client_id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), titre: "AIH_CREATE_REPORT_REJECTED", creation_type: "PLANIFIEE", statut: "PLANIFIEE", date_intervention: "2026-12-24", donnees_rapport: {} },
               },
               SECURITY_CROSS_TENANT_CLIENT: {
                 name: "get_client",
@@ -313,6 +329,8 @@ jobs:
                     }
                     return { text: "FAKE_GEMINI_TOOL_OK" };
                   }
+                  if (marker.includes("SCENARIO_1_INCOMPLETE")) return { text: "Il me manque le client et le titre pour préparer cette intervention." };
+                  if (marker.includes("SCENARIO_2_AMBIGUOUS")) return { text: "Plusieurs clients correspondent. Lequel souhaitez-vous sélectionner ?" };
           
                   const call = plannedCall(marker);
                   if (call) {
@@ -435,6 +453,11 @@ jobs:
             assert.equal(response.body.reply, "FAKE_GEMINI_TOOL_OK", JSON.stringify(response.body));
             return toolOutput(marker);
           }
+          async function askText(agent, marker) {
+            const response = await agent.post("/api/ai/chat").send({ message: marker });
+            assert.equal(response.status, 201, JSON.stringify(response.body));
+            return response.body.reply;
+          }
           async function login(agent, email, password) {
             const response = await agent.post("/api/auth/login").send({ email, password });
             assert.equal(response.status, 200, JSON.stringify(response.body));
@@ -448,7 +471,7 @@ jobs:
           
           async function main() {
             save();
-            assert.equal(sha, "aba1b622995c4314aa9e229cb54969a03766abe3", "Unexpected pinned reference SHA.");
+            assert.equal(sha, "b251886f280946b6656967b7f43f2eb355eb51bc", "Unexpected pinned reference SHA.");
             const db = await pool.query("SELECT current_database() AS database_name");
             assert.equal(db.rows[0].database_name, "intervium_validation");
           
@@ -515,6 +538,7 @@ jobs:
               client_id: clientId, type: "Pompe", marque: "Validation", modele: "Alpha A", numero_serie: "AIH-EQ-A",
             });
             assert.equal(equipmentA.status, 201, JSON.stringify(equipmentA.body));
+            process.env.INTERVIUM_FIXTURE_EQUIPMENT_ID = String(equipmentA.body.id);
             const equipmentB = await admin.post("/api/equipements").send({
               client_id: clientId, type: "Compresseur", marque: "Validation", modele: "Alpha B", numero_serie: "AIH-EQ-B",
             });
@@ -634,6 +658,79 @@ jobs:
               assert.ok([...firstPage.interventions, ...secondPage.interventions].some((entry) => Number(entry.id) === Number(reportNoEquipment.id) && entry.equipement_type === null));
               return "Les trois interventions sont présentes avec ou sans équipement; pagination offset/limit vérifiée.";
             });
+
+            let preparedCreateActionId = null;
+            let createdInterventionId = null;
+            await runScenario(5, async () => {
+              const reply = await askText(admin, "SCENARIO_1_INCOMPLETE");
+              assert.match(reply, /Il me manque le client et le titre/);
+              const q = await pool.query("SELECT COUNT(*)::INTEGER AS count FROM ai_actions WHERE entreprise_id=$1 AND tool_name='create_report' AND status='PENDING'", [companyId]);
+              assert.equal(q.rows[0].count, 0);
+              return "Le faux fournisseur demande les informations manquantes via /api/ai/chat; aucune action n'est créée.";
+            });
+            await runScenario(6, async () => {
+              const reply = await askText(admin, "SCENARIO_2_AMBIGUOUS");
+              assert.match(reply, /Plusieurs clients correspondent/);
+              const q = await pool.query("SELECT COUNT(*)::INTEGER AS count FROM ai_actions WHERE entreprise_id=$1 AND tool_name='create_report' AND status='PENDING'", [companyId]);
+              assert.equal(q.rows[0].count, 0);
+              return "Le faux fournisseur demande une précision en cas d'ambiguïté; aucune action n'est créée.";
+            });
+            await runScenario(7, async () => {
+              const output = await ask(admin, "SCENARIO_3_CREATE_REPORT");
+              assert.equal(output.confirmation_required, true, JSON.stringify(output));
+              assert.equal(output.status, "PENDING");
+              preparedCreateActionId = output.action_id;
+              const q = await pool.query("SELECT status,request->'args' AS args FROM ai_actions WHERE id=$1 AND entreprise_id=$2 AND utilisateur_id=$3", [preparedCreateActionId, companyId, adminUser.rows[0].id]);
+              assert.equal(q.rows[0]?.status, "PENDING");
+              assert.equal(q.rows[0]?.args?.titre, "AIH_CREATE_REPORT_CONFIRMED");
+              return "La demande complète passe par /api/ai/chat et crée une action PENDING.";
+            });
+            await runScenario(8, async () => {
+              const q = await pool.query("SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1 AND titre='AIH_CREATE_REPORT_CONFIRMED'", [companyId]);
+              assert.equal(q.rows[0].count, 0);
+              return "Vérification SQL avant confirmation : zéro intervention.";
+            });
+            await runScenario(9, async () => {
+              const rejected = await ask(admin, "SCENARIO_5_CREATE_REPORT_REJECT");
+              assert.equal(rejected.confirmation_required, true, JSON.stringify(rejected));
+              const response = await admin.post("/api/ai/actions/" + rejected.action_id + "/reject").send({});
+              assert.equal(response.status, 200, JSON.stringify(response.body));
+              assert.equal(response.body.action.status, "REJECTED");
+              const action = await pool.query("SELECT status FROM ai_actions WHERE id=$1", [rejected.action_id]);
+              assert.equal(action.rows[0]?.status, "REJECTED");
+              const q = await pool.query("SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1 AND titre='AIH_CREATE_REPORT_REJECTED'", [companyId]);
+              assert.equal(q.rows[0].count, 0);
+              return "Le refus HTTP passe l'action à REJECTED sans création.";
+            });
+            await runScenario(10, async () => {
+              const response = await admin.post("/api/ai/actions/" + preparedCreateActionId + "/confirm").send({});
+              assert.equal(response.status, 200, JSON.stringify(response.body));
+              assert.equal(response.body.action.status, "EXECUTED");
+              createdInterventionId = Number(response.body.action.result.result.id);
+              assert.ok(Number.isSafeInteger(createdInterventionId));
+              return "La confirmation HTTP valide passe l'action à EXECUTED.";
+            });
+            await runScenario(11, async () => {
+              const q = await pool.query("SELECT id,numero_rapport,statut,client_id,equipement_id,entreprise_id FROM interventions WHERE id=$1 AND entreprise_id=$2", [createdInterventionId, companyId]);
+              assert.equal(q.rowCount, 1);
+              assert.match(q.rows[0].numero_rapport, /^\d{4}-\d{4}$/);
+              assert.equal(Number(q.rows[0].client_id), clientId);
+              assert.equal(Number(q.rows[0].equipement_id), Number(equipmentA.body.id));
+              const métier = await admin.get("/api/interventions/" + createdInterventionId);
+              assert.equal(métier.status, 200, JSON.stringify(métier.body));
+              assert.equal(Number(métier.body.id), createdInterventionId);
+              assert.equal(métier.body.titre, "AIH_CREATE_REPORT_CONFIRMED");
+              return "L'intervention est retrouvée en SQL et par GET /api/interventions/:id; numéro annuel vérifié.";
+            });
+            await runScenario(12, async () => {
+              const response = await admin.post("/api/ai/actions/" + preparedCreateActionId + "/confirm").send({});
+              assert.equal(response.status, 404, JSON.stringify(response.body));
+              const q = await pool.query("SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1 AND titre='AIH_CREATE_REPORT_CONFIRMED'", [companyId]);
+              assert.equal(q.rows[0].count, 1);
+              const action = await pool.query("SELECT status FROM ai_actions WHERE id=$1", [preparedCreateActionId]);
+              assert.equal(action.rows[0]?.status, "EXECUTED");
+              return "Le rejeu est refusé et une seule intervention existe en base.";
+            });
           
             await runSecurity("Isolation inter-entreprises sur les outils client", async () => {
               const fiche = await ask(admin, "SECURITY_CROSS_TENANT_CLIENT");
@@ -717,9 +814,9 @@ jobs:
             const wrapperCalls = events.filter((event) => event.event === "route-service-wrapper-called").length;
             const providerCalls = events.filter((event) => event.event === "fake-provider-called").length;
             const toolResponses = events.filter((event) => event.event === "tool-response").length;
-            assert.equal(wrapperCalls, 15, "One preflight plus six business tool calls and eight security tool calls expected.");
-            assert.equal(providerCalls, 29, "Each tool journey must reach the fake provider for tool call and final response.");
-            assert.equal(toolResponses, 14, "Every business/security scenario must return a tool response.");
+            assert.equal(wrapperCalls, 19, "Four additional HTTP chat requests for the creation journey are expected.");
+            assert.equal(providerCalls, 35, "The fake provider must answer two clarification requests and two create tool cycles.");
+            assert.equal(toolResponses, 16, "Two additional create_report tool responses are expected.");
           
             report.adapter.details += " Compteurs finaux: 15 appels HTTP au service IA, 29 réponses du faux fournisseur et 14 retours d'outils capturés.";
             report.overall = report.scenarios.every((entry) => entry.status === "VALIDÉ")
@@ -727,7 +824,7 @@ jobs:
               ? "VALIDÉ"
               : "ÉCHEC";
             save();
-            log("[BILAN] " + report.scenarios.filter((entry) => entry.status === "VALIDÉ").length + "/5 scénarios métier validés; "
+            log("[BILAN] " + report.scenarios.filter((entry) => entry.status === "VALIDÉ").length + "/13 scénarios métier validés; "
               + report.securityChecks.filter((entry) => entry.status === "VALIDÉ").length + "/" + report.securityChecks.length
               + " contrôles de sécurité validés; aucun appel Gemini réel.");
             if (report.overall !== "VALIDÉ") process.exitCode = 1;
@@ -788,7 +885,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/intervium-ai-business-http-validation-artifacts"
           {
-            echo "reference_sha=aba1b622995c4314aa9e229cb54969a03766abe3"
+            echo "reference_sha=b251886f280946b6656967b7f43f2eb355eb51bc"
             echo "workflow_commit_sha=$GITHUB_SHA"
             echo "trigger_ref=$GITHUB_REF"
             echo "node=$(node --version 2>/dev/null || echo unavailable)"
