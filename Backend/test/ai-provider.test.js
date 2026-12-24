@@ -97,20 +97,45 @@ test("caps all transient retries at four provider attempts per message", async (
     assert.equal(calls, 4);
 });
 
-test("shares the four-attempt budget across tool rounds and retries", async () => {
+test("allows a multi-step request to use five distinct tool rounds", async () => {
     let calls = 0;
+    let toolCalls = 0;
     const clientOverride = fakeClient(async () => {
         calls += 1;
-        if (calls === 2 || calls === 4) {
-            throw Object.assign(new Error("temporarily unavailable"), { status: 503 });
-        }
-        return { functionCalls: [{ name: "not_a_real_tool", args: {} }] };
+        if (calls <= 5) return { functionCalls: [{ name: "search_clients", args: { query: "Client " + calls } }] };
+        return { text: "Résumé final après cinq consultations." };
     });
-    await assert.rejects(
-        generateAiReply({ message: "test", user, clientOverride }),
-        (error) => error.code === "AI_ATTEMPT_LIMIT" && error.status === 503,
-    );
-    assert.equal(calls, 4);
+    const result = await generateAiReply({
+        message: "Fais une analyse en plusieurs étapes",
+        user,
+        clientOverride,
+        toolRunner: async () => { toolCalls += 1; return { clients: [] }; },
+    });
+    assert.equal(calls, 6);
+    assert.equal(toolCalls, 5);
+    assert.equal(result.toolCalls, 5);
+    assert.equal(result.reply, "Résumé final après cinq consultations.");
+});
+
+test("does not execute an identical tool call more than once in one request", async () => {
+    let calls = 0;
+    let toolCalls = 0;
+    const clientOverride = fakeClient(async (payload) => {
+        calls += 1;
+        if (calls <= 2) return { functionCalls: [{ name: "search_clients", args: { query: "Dupont" } }] };
+        const response = payload.contents.at(-1)?.parts?.[0]?.functionResponse?.response?.output;
+        assert.match(response?.error || "", /déjà été exécutée/);
+        return { text: "Je réutilise le résultat déjà obtenu." };
+    });
+    const result = await generateAiReply({
+        message: "Recherche Dupont",
+        user,
+        clientOverride,
+        toolRunner: async () => { toolCalls += 1; return { clients: [{ id: 1 }] }; },
+    });
+    assert.equal(calls, 3);
+    assert.equal(toolCalls, 1);
+    assert.equal(result.reply, "Je réutilise le résultat déjà obtenu.");
 });
 
 test("returns only token counts explicitly supplied by Gemini", async () => {
