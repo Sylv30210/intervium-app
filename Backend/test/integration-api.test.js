@@ -802,23 +802,26 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             mode: "ask_each",
             category_permissions: { clients: true, equipements: true, interventions: true, modeles: true, documents: true, equipe: true, parametres: true },
         }).expect(200);
-        const ownerPendingAction = await runAiTool("create_client", { nom: "Action réservée à son créateur" }, {
-            ...aiContext, toolCallId: "integration-ai-owner-confirmation",
-        });
+        const ownerPendingAction = await runAiTool("create_report", {
+            client_id: automaticClientId, titre: "Intervention réservée à son créateur",
+            creation_type: "PLANIFIEE", statut: "PLANIFIEE", date_intervention: "2026-12-24", donnees_rapport: {},
+        }, { ...aiContext, toolCallId: "integration-ai-owner-confirmation" });
         assert.equal(ownerPendingAction.confirmation_required, true);
-        const foreignConfirmation = await confirmAiAction(ownerPendingAction.action_id, clientContext);
+        await pool.query("DELETE FROM rate_limits WHERE limiter_key LIKE 'api:%'");
+        const foreignConfirmation = await clientAgent.post("/api/ai/actions/" + ownerPendingAction.action_id + "/confirm").send({});
         assert.equal(foreignConfirmation.status, 404);
+        await pool.query("DELETE FROM rate_limits WHERE limiter_key LIKE 'api:%'");
         const concurrentConfirmations = await Promise.all([
-            confirmAiAction(ownerPendingAction.action_id, aiContext),
-            confirmAiAction(ownerPendingAction.action_id, aiContext),
+            agent.post("/api/ai/actions/" + ownerPendingAction.action_id + "/confirm").send({}),
+            agent.post("/api/ai/actions/" + ownerPendingAction.action_id + "/confirm").send({}),
         ]);
         assert.equal(concurrentConfirmations.filter((result) => result.status === 200).length, 1);
         assert.ok(concurrentConfirmations.every((result) => [200, 404, 409].includes(result.status)));
-        const singleCreatedClient = await pool.query(
-            "SELECT COUNT(*)::INTEGER AS count FROM clients WHERE entreprise_id=$1 AND nom='Action réservée à son créateur'",
+        const singleCreatedIntervention = await pool.query(
+            "SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1 AND titre='Intervention réservée à son créateur'",
             [firstCompany.rows[0].id]
         );
-        assert.equal(singleCreatedClient.rows[0].count, 1);
+        assert.equal(singleCreatedIntervention.rows[0].count, 1);
     } finally {
         await new Promise((resolve) => internalServer.close(resolve));
         if (previousPort === undefined) delete process.env.PORT;
