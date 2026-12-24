@@ -538,6 +538,12 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.ok(adminPlanningIds.includes(Number(otherPlanningReport.body.id)));
         const adminStatsAfterTechFixtures = await agent.get("/api/interventions/stats").expect(200);
         assert.ok(Number(adminStatsAfterTechFixtures.body.reports) >= 2);
+        const adminAiPlanning = await runAiTool("get_upcoming_interventions", {}, aiContext);
+        const adminAiPlanningIds = adminAiPlanning.interventions.map((item) => Number(item.id));
+        assert.ok(adminAiPlanningIds.includes(Number(ownPlanningReport.body.id)));
+        assert.ok(adminAiPlanningIds.includes(Number(otherPlanningReport.body.id)));
+        const adminAiStats = await runAiTool("get_intervention_statistics", {}, aiContext);
+        assert.ok(Number(adminAiStats.statistiques.total) >= 2);
 
         const foreignTenantReportClient = await pool.query(
             "INSERT INTO clients(entreprise_id,nom) VALUES($1,'Client tenant B pour isolation IA') RETURNING id",
