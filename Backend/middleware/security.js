@@ -149,9 +149,7 @@ export function createInMemoryRateLimiter({ windowMs, max, message }) {
 export const apiRateLimit = createPersistentRateLimiter({
     name: "api",
     windowMs: 15 * 60 * 1000,
-    max: Number.isSafeInteger(Number.parseInt(process.env.API_RATE_LIMIT_MAX || "6000", 10))
-        ? Number.parseInt(process.env.API_RATE_LIMIT_MAX || "6000", 10)
-        : 6000,
+    max: 6000,
     message: "Trop de requêtes. Réessayez dans quelques minutes.",
     keyGenerator: (req) => authenticatedRateLimitIdentity(req)
         || `ip:${req.ip || req.socket.remoteAddress || "unknown"}`,
