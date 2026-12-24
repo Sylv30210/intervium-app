@@ -131,6 +131,8 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         }).expect(200);
         for (const [tool, args] of [
             ["search_clients", { query: "Client" }],
+            ["get_client", { id: 1 }],
+            ["get_client_history", { id: 1 }],
             ["search_equipements", { query: "Pompe" }],
             ["search_interventions", { query: "Rapport" }],
             ["search_report_templates", { query: "Modèle" }],
@@ -257,6 +259,38 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(contactCreated.action_completed, true);
         const contactId = Number(contactCreated.result.id);
         assert.ok(Number.isSafeInteger(contactId));
+
+        const noEquipmentReport = await runAiTool("create_report", {
+            client_id: automaticClientId, titre: "Rapport IA sans équipement",
+            creation_type: "PLANIFIEE", statut: "PLANIFIEE",
+            date_intervention: "2026-12-24", compte_rendu: "Intervention sans machine.",
+            donnees_rapport: {},
+        }, { ...aiContext, toolCallId: "integration-ai-report-no-equipment" });
+        assert.equal(noEquipmentReport.action_completed, true);
+
+        const completeClientFiche = await runAiTool("get_client", {
+            id: automaticClientId, limit: 50, offset: 0,
+        }, aiContext);
+        assert.equal(Number(completeClientFiche.client.id), automaticClientId);
+        for (const key of ["equipements", "interventions", "contacts", "devis"]) {
+            assert.ok(Array.isArray(completeClientFiche[key]), `get_client must return ${key}`);
+        }
+        assert.ok(completeClientFiche.equipements.some((entry) => Number(entry.id) === Number(machineAction.result.id)));
+        assert.ok(completeClientFiche.interventions.some((entry) => Number(entry.id) === Number(reportAction.result.id)));
+        assert.ok(completeClientFiche.contacts.some((entry) => Number(entry.id) === contactId));
+
+        const historyPageOne = await runAiTool("get_client_history", {
+            id: automaticClientId, limit: 1, offset: 0,
+        }, aiContext);
+        const historyPageTwo = await runAiTool("get_client_history", {
+            id: automaticClientId, limit: 1, offset: 1,
+        }, aiContext);
+        assert.equal(historyPageOne.pagination.total, 2);
+        assert.equal(historyPageOne.interventions.length, 1);
+        assert.equal(historyPageTwo.interventions.length, 1);
+        const historyRows = [...historyPageOne.interventions, ...historyPageTwo.interventions];
+        assert.ok(historyRows.some((entry) => Number(entry.id) === Number(noEquipmentReport.result.id) && entry.equipement_type === null));
+        assert.ok(historyRows.some((entry) => Number(entry.id) === Number(reportAction.result.id)));
         const contactUpdate = await runAiTool("update_client_contact", {
             client_id: automaticClientId, contact_id: contactId, nom: "Contact IA modifié", email: "contact@example.test",
             fonction: "Test", telephone: "0102030405", destinataire_rapport: true,
