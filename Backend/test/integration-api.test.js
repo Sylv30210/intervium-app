@@ -301,8 +301,14 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         const firstReportNumber = reportActionResult.numero_rapport.split("-");
         const laterReportNumber = noEquipmentConfirmation.body.action.result.result.numero_rapport.split("-");
         assert.equal(laterReportNumber[0], firstReportNumber[0]);
-        assert.equal(Number(laterReportNumber[1]), Number(firstReportNumber[1]) + 2,
-            "The annual sequence must increment even when an intervening is later deleted.");
+        assert.equal(Number(laterReportNumber[1]), Number(firstReportNumber[1]) + 1,
+            "The next active intervention must receive the next available annual sequence.");
+        const duplicateReportNumbers = await pool.query(
+            "SELECT COUNT(*)::INTEGER AS total, COUNT(DISTINCT numero_rapport)::INTEGER AS unique_total FROM interventions WHERE entreprise_id=$1 AND numero_rapport IS NOT NULL",
+            [aiContext.user.entreprise_id]
+        );
+        assert.equal(duplicateReportNumbers.rows[0].total, duplicateReportNumbers.rows[0].unique_total,
+            "No two active interventions may share an annual report number.");
 
         const completeClientFiche = await runAiTool("get_client", {
             id: automaticClientId, limit: 50, offset: 0,
