@@ -822,7 +822,7 @@ jobs:
             const wrapperCalls = events.filter((event) => event.event === "route-service-wrapper-called").length;
             const providerCalls = events.filter((event) => event.event === "fake-provider-called").length;
             const toolResponses = events.filter((event) => event.event === "tool-response").length;
-            assert.equal(wrapperCalls, 18, "The recorded HTTP chat request count must match the executed scenario set.");
+            assert.equal(wrapperCalls, 19, "The recorded HTTP chat request count must match the executed scenario set.");
             assert.equal(providerCalls, 35, "The fake provider must answer two clarification requests and two create tool cycles.");
             assert.equal(toolResponses, 16, "Two additional create_report tool responses are expected.");
           
