@@ -826,7 +826,7 @@ jobs:
             assert.equal(providerCalls, 35, "The fake provider must answer two clarification requests and two create tool cycles.");
             assert.equal(toolResponses, 16, "Two additional create_report tool responses are expected.");
           
-            report.adapter.details += " Compteurs finaux: 15 appels HTTP au service IA, 29 réponses du faux fournisseur et 14 retours d'outils capturés.";
+            report.adapter.details += " Compteurs finaux: 19 appels HTTP au service IA, 35 réponses du faux fournisseur et 16 retours d'outils capturés.";
             report.overall = report.scenarios.every((entry) => entry.status === "VALIDÉ")
               && report.securityChecks.every((entry) => entry.status === "VALIDÉ")
               ? "VALIDÉ"
