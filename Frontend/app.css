@@ -838,14 +838,18 @@ html[data-theme="dark"] .wrapped-panel,html.theme-dark .wrapped-panel,html[data-
 @media(prefers-reduced-motion:reduce){.ai-message,.ai-conversation{transition:none}}
 
 
-/* Keep the expanded AI settings usable on short/mobile viewports. */
+/* Keep the expanded AI settings scrollable on every screen size. */
+.ai-tools-panel[open]{
+ max-height:min(42dvh,360px);
+ overflow-x:hidden;
+ overflow-y:auto;
+ overscroll-behavior:contain;
+ scrollbar-gutter:stable;
+}
+.ai-tools-content{min-height:0}
 @media(max-width:768px){
  .ai-tools-panel[open]{
   max-height:min(46dvh,420px);
-  overflow-y:auto;
-  overscroll-behavior:contain;
   -webkit-overflow-scrolling:touch;
-  scrollbar-gutter:stable;
  }
- .ai-tools-content{min-height:0}
 }
