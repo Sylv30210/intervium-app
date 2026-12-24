@@ -746,6 +746,13 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         });
         assert.equal(clientCreateDenied.action_completed, false);
         assert.match(clientCreateDenied.error, /Droits insuffisants/);
+        const clientReportCreateDenied = await runAiTool("create_report", {
+            client_id: Number(ownedClient.rows[0].id), titre: "Intervention interdite au client", creation_type: "PLANIFIEE",
+        }, { ...clientContext, toolCallId: "integration-ai-client-create-report" });
+        assert.equal(clientReportCreateDenied.action_completed, undefined);
+        assert.match(clientReportCreateDenied.error, /Seuls les administrateurs et techniciens/);
+        const clientReportAction = await pool.query("SELECT id FROM ai_actions WHERE tool_call_id=$1", ["integration-ai-client-create-report"]);
+        assert.equal(clientReportAction.rowCount, 0, "A client must not prepare a report creation action.");
 
         const foreignTenantInterventionClient = await pool.query(
             "INSERT INTO clients(entreprise_id,nom) VALUES($1,'Client confidentiel tenant B') RETURNING id",
