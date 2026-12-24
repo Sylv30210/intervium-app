@@ -97,6 +97,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
     await agent.get("/api/ai/actions").expect(200);
 
     const { runAiTool, confirmAiAction } = await import("../services/ai-tools.js");
+    const { generateAiReply } = await import("../services/ai.js");
     const aiSession = await pool.query(
         `SELECT u.id,u.entreprise_id,u.role,u.nom,u.session_version,s.id AS session_id
          FROM utilisateurs u JOIN user_sessions s ON s.utilisateur_id=u.id AND s.entreprise_id=u.entreprise_id
@@ -229,6 +230,25 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             id: automaticClientId, nom: "Client IA automatique modifié", email: "client@example.test", report_emails: [],
         }, { ...aiContext, toolCallId: "integration-ai-update-client" });
         assert.equal(updatedClient.action_completed, true);
+
+        let mockRound = 0;
+        const mockGeminiClient = { models: { generateContent: async () => {
+            mockRound += 1;
+            if (mockRound === 1) return { functionCalls: [{ name: "get_client", args: { id: automaticClientId }, id: "integration-ai-mock-read" }] };
+            if (mockRound === 2) return { functionCalls: [{ name: "update_client", args: { id: automaticClientId, nom: "Nom injecté depuis une fiche" }, id: "integration-ai-mock-update" }] };
+            return { text: "La modification est préparée et attend votre confirmation." };
+        } } };
+        const mockedAiReply = await generateAiReply({
+            message: "Consulte puis modifie le client.", history: [], user: aiContext.user,
+            conversationId: null, baseUrl: aiContext.baseUrl, clientOverride: mockGeminiClient,
+        });
+        assert.equal(mockedAiReply.toolCalls, 2);
+        assert.match(mockedAiReply.reply, /attend votre confirmation/);
+        const guardedUpdate = await pool.query("SELECT id,status FROM ai_actions WHERE tool_call_id=$1", ["integration-ai-mock-update"]);
+        assert.equal(guardedUpdate.rows[0]?.status, "PENDING");
+        const clientAfterUntrustedRead = await pool.query("SELECT nom FROM clients WHERE id=$1 AND entreprise_id=$2", [automaticClientId, aiContext.user.entreprise_id]);
+        assert.equal(clientAfterUntrustedRead.rows[0]?.nom, "Client IA automatique modifié");
+        await agent.post("/api/ai/actions/" + guardedUpdate.rows[0].id + "/reject").send({}).expect(200);
 
         const contactCreated = await runAiTool("create_client_contact", {
             client_id: automaticClientId, nom: "Contact IA", email: "contact@example.test", fonction: "Test", telephone: "0102030405",
@@ -435,6 +455,11 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         });
         assert.equal(technicianCreateDenied.action_completed, false);
         assert.match(technicianCreateDenied.error, /autorisation de créer des clients/);
+        const technicianReportCreateDenied = await runAiTool("create_report", {
+            client_id: automaticClientId, titre: "Rapport interdit au technicien", creation_type: "PLANIFIEE",
+        }, { ...technicianContext, toolCallId: "integration-ai-tech-create-report" });
+        assert.equal(technicianReportCreateDenied.action_completed, false);
+        assert.match(technicianReportCreateDenied.error, /pas autorisé à créer des rapports/);
 
         const clientUser = await pool.query(
             `INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version)

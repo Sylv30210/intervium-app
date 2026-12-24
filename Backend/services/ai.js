@@ -68,8 +68,8 @@ export function aiModelName() {
     return process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
 }
 
-export async function generateAiReply({ message, history = [], user, conversationId = null, baseUrl, origin }) {
-    const client = configuredClient();
+export async function generateAiReply({ message, history = [], user, conversationId = null, baseUrl, origin, clientOverride = null }) {
+    const client = clientOverride || configuredClient();
     const contents = conversationContents(history, message);
     try {
         for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
