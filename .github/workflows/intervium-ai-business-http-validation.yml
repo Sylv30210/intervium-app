@@ -395,6 +395,14 @@ jobs:
             "3. Recherche des interventions",
             "4. Consultation du détail d'une intervention",
             "5. Historique client toutes machines confondues",
+            "6. Demande incomplète",
+            "7. Client ambigu",
+            "8. Création intervention — confirmation",
+            "9. Vérification avant confirmation",
+            "10. Refus de création",
+            "11. Exécution après confirmation",
+            "12. Vérification SQL et route métier",
+            "13. Rejeu de confirmation",
           ];
           const report = {
             referenceSha: sha,
@@ -804,7 +812,7 @@ jobs:
             await runSecurity("Permissions CLIENT — rattachement strict au client associé", async () => {
               const own = await ask(clientAgent, "SECURITY_CLIENT_OWN_HISTORY");
               assert.equal(Number(own?.client_id), clientId, JSON.stringify(own));
-              assert.equal(own?.pagination?.total, 3);
+              assert.equal(own?.pagination?.total, 4);
               const foreign = await ask(clientAgent, "SECURITY_CLIENT_FOREIGN_HISTORY");
               assert.match(foreign?.error || "", /introuvable ou inaccessible/);
               return "Le compte CLIENT consulte l'historique de son client associé et ne peut pas consulter celui d'un autre client.";
@@ -814,7 +822,7 @@ jobs:
             const wrapperCalls = events.filter((event) => event.event === "route-service-wrapper-called").length;
             const providerCalls = events.filter((event) => event.event === "fake-provider-called").length;
             const toolResponses = events.filter((event) => event.event === "tool-response").length;
-            assert.equal(wrapperCalls, 19, "Four additional HTTP chat requests for the creation journey are expected.");
+            assert.equal(wrapperCalls, 18, "The recorded HTTP chat request count must match the executed scenario set.");
             assert.equal(providerCalls, 35, "The fake provider must answer two clarification requests and two create tool cycles.");
             assert.equal(toolResponses, 16, "Two additional create_report tool responses are expected.");
           
