@@ -525,12 +525,12 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         const adminStatsAfterTechFixtures = await agent.get("/api/interventions/stats").expect(200);
         assert.ok(Number(adminStatsAfterTechFixtures.body.reports) >= 2);
 
-        const foreignTenantClient = await pool.query(
+        const foreignTenantInterventionClient = await pool.query(
             "INSERT INTO clients(entreprise_id,nom) VALUES($1,'Client tenant B pour isolation IA') RETURNING id",
             [secondCompany.rows[0].id]
         );
         const foreignTenantReport = await setupAgent.post("/api/interventions").send({
-            client_id: foreignTenantClient.rows[0].id,
+            client_id: foreignTenantInterventionClient.rows[0].id,
             titre: "Rapport tenant B invisible depuis tenant A",
             creation_type: "PLANIFIEE", statut: "PLANIFIEE",
             date_intervention: todayDate, donnees_rapport: {},
@@ -576,11 +576,11 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(clientCreateDenied.action_completed, false);
         assert.match(clientCreateDenied.error, /Droits insuffisants/);
 
-        const foreignTenantClient = await pool.query(
+        const foreignTenantInterventionClient = await pool.query(
             "INSERT INTO clients(entreprise_id,nom) VALUES($1,'Client confidentiel tenant B') RETURNING id",
             [secondCompany.rows[0].id]
         );
-        const crossTenantRead = await runAiTool("get_client", { id: Number(foreignTenantClient.rows[0].id) }, {
+        const crossTenantRead = await runAiTool("get_client", { id: Number(foreignTenantInterventionClient.rows[0].id) }, {
             ...aiContext, toolCallId: "integration-ai-cross-tenant-client",
         });
         assert.match(crossTenantRead.error, /inaccessible/);
