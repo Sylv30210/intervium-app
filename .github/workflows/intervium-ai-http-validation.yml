@@ -1,0 +1,488 @@
+name: Intervium AI HTTP validation (temporary)
+
+on:
+  push:
+    branches:
+      - feat/intervium-ai-actions
+
+permissions:
+  contents: read
+
+concurrency:
+  group: intervium-ai-http-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  http-validation:
+    name: HTTP validation on pinned commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: intervium
+          POSTGRES_PASSWORD: intervium_test_only
+          POSTGRES_DB: intervium_validation
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U intervium -d intervium_validation"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      APP_ENV: staging
+      STAGING_MODE: "true"
+      NODE_ENV: test
+      PORT: "5000"
+      STORAGE_DRIVER: local
+      EMAIL_SENDING_ENABLED: "false"
+      GMAIL_SENDING_ENABLED: "false"
+
+      DATABASE_URL: postgresql://intervium:intervium_test_only@127.0.0.1:5432/intervium_validation
+      MIGRATION_DATABASE_URL: postgresql://intervium:intervium_test_only@127.0.0.1:5432/intervium_validation
+      STAGING_DATABASE_ALLOWED_HOSTS: 127.0.0.1
+      STAGING_DATABASE_NAME: intervium_validation
+
+      STAGING_JWT_SECRET: "workflow-only-jwt-secret-not-for-any-other-environment-2026"
+      STAGING_TOTP_ENCRYPTION_KEY: "workflow-only-totp-key-not-for-any-other-environment-2026"
+      STAGING_EMAIL_CREDENTIALS_ENCRYPTION_KEY: "workflow-only-email-key-not-for-any-other-environment-2026"
+
+      AI_DAILY_USER_LIMIT: "100"
+      AI_DAILY_COMPANY_LIMIT: "1000"
+
+      INTERVIUM_REFERENCE_SHA: b874360eeacd305614f29447c48ad6d449fd209a
+
+    steps:
+      - name: Checkout exact reference commit
+        uses: actions/checkout@v4
+        with:
+          ref: b874360eeacd305614f29447c48ad6d449fd209a
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify commit, branch trigger and isolated database target
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          echo "Reference SHA: ${INTERVIUM_REFERENCE_SHA}"
+          echo "Checked-out SHA: ${ACTUAL_SHA}"
+          test "${ACTUAL_SHA}" = "${INTERVIUM_REFERENCE_SHA}"
+          test "${GITHUB_REF}" = "refs/heads/feat/intervium-ai-actions"
+          node --version
+          npm --version
+          node --input-type=module <<'NODE'
+          const expected = {
+            host: "127.0.0.1",
+            port: "5432",
+            database: "intervium_validation",
+          };
+          for (const key of ["DATABASE_URL", "MIGRATION_DATABASE_URL"]) {
+            const url = new URL(process.env[key]);
+            const actual = {
+              host: url.hostname,
+              port: url.port || "5432",
+              database: decodeURIComponent(url.pathname.slice(1)),
+            };
+            if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+              throw new Error(`${key} points outside the isolated workflow PostgreSQL service: ${JSON.stringify(actual)}`);
+            }
+          }
+          if (process.env.DATABASE_URL !== process.env.MIGRATION_DATABASE_URL) {
+            throw new Error("Application and migration database URLs differ.");
+          }
+          if (process.env.GEMINI_API_KEY) throw new Error("A Gemini API key must not be present.");
+          if (process.env.NEON_DATABASE_URL || process.env.BACKUP_DATABASE_URL) {
+            throw new Error("An external database URL is present.");
+          }
+          console.log("Database target verified: 127.0.0.1:5432/intervium_validation");
+          console.log("Gemini key absent; external database variables absent.");
+          NODE
+
+      - name: Install locked dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npm ci --prefix Backend
+
+      - name: Prepare temporary ESM adapter and six HTTP scenarios
+        id: validation
+        shell: bash
+        run: |
+          set -uo pipefail
+          TMP_DIR="$RUNNER_TEMP/intervium-ai-http-validation"
+          ARTIFACT_DIR="$RUNNER_TEMP/intervium-ai-http-validation-artifacts"
+          mkdir -p "$TMP_DIR" "$ARTIFACT_DIR"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+
+          export INTERVIUM_AI_ROUTE="$GITHUB_WORKSPACE/Backend/routes/ai.js"
+          export INTERVIUM_AI_ADAPTER="$TMP_DIR/ai-service-adapter.mjs"
+          export INTERVIUM_REAL_AI_SERVICE="$GITHUB_WORKSPACE/Backend/services/ai.js"
+          export INTERVIUM_LOADER_REPORT="$ARTIFACT_DIR/esm-loader-diagnostic.jsonl"
+          export INTERVIUM_ADAPTER_REPORT="$ARTIFACT_DIR/fake-provider-diagnostic.jsonl"
+          export INTERVIUM_RESULTS_FILE="$ARTIFACT_DIR/scenario-results.json"
+          export INTERVIUM_TEST_LOG="$ARTIFACT_DIR/http-scenarios.log"
+          export INTERVIUM_REFERENCE_SHA="$(git rev-parse HEAD)"
+
+          : > "$INTERVIUM_LOADER_REPORT"
+          : > "$INTERVIUM_ADAPTER_REPORT"
+          : > "$INTERVIUM_TEST_LOG"
+
+          cat > "$TMP_DIR/loader.mjs" <<'LOADER'
+          import { appendFileSync } from "node:fs";
+          import { pathToFileURL } from "node:url";
+
+          const routeUrl = pathToFileURL(process.env.INTERVIUM_AI_ROUTE).href;
+          const adapterUrl = pathToFileURL(process.env.INTERVIUM_AI_ADAPTER).href;
+
+          export async function resolve(specifier, context, nextResolve) {
+            if (specifier === "../services/ai.js" && context.parentURL === routeUrl) {
+              appendFileSync(process.env.INTERVIUM_LOADER_REPORT, JSON.stringify({
+                event: "intercept",
+                specifier,
+                parentURL: context.parentURL,
+                mappedURL: adapterUrl,
+                expectedParentURL: routeUrl,
+              }) + "\n");
+              return { url: adapterUrl, shortCircuit: true };
+            }
+            return nextResolve(specifier, context);
+          }
+          LOADER
+
+          cat > "$INTERVIUM_AI_ADAPTER" <<'ADAPTER'
+          import { appendFileSync } from "node:fs";
+          import { pathToFileURL } from "node:url";
+
+          const actualServiceUrl = pathToFileURL(process.env.INTERVIUM_REAL_AI_SERVICE).href;
+          const actualService = await import(actualServiceUrl + "?intervium-real-service=1");
+
+          if (typeof actualService.generateAiReply !== "function"
+              || typeof actualService.aiModelName !== "function"
+              || typeof actualService.AiServiceError !== "function") {
+            throw new Error("The real AI service exports were not preserved by the temporary adapter.");
+          }
+
+          function record(event, extra = {}) {
+            appendFileSync(process.env.INTERVIUM_ADAPTER_REPORT, JSON.stringify({
+              event,
+              timestamp: new Date().toISOString(),
+              ...extra,
+            }) + "\n");
+          }
+
+          record("adapter-loaded", {
+            realServiceUrl: actualServiceUrl,
+            preservedExports: ["AiServiceError", "aiModelName", "generateAiReply"],
+          });
+
+          export const AiServiceError = actualService.AiServiceError;
+          export const aiModelName = actualService.aiModelName;
+
+          export async function generateAiReply(args) {
+            record("route-service-wrapper-called", {
+              messageLength: typeof args?.message === "string" ? args.message.length : null,
+            });
+
+            const clientOverride = {
+              models: {
+                async generateContent(payload) {
+                  const contents = Array.isArray(payload?.contents) ? payload.contents : [];
+                  const last = contents.at(-1);
+                  const message = last?.parts?.find((part) => typeof part?.text === "string")?.text || "";
+                  record("fake-provider-called", {
+                    model: payload?.model || null,
+                    messageMarker: message.includes("__FAKE_PROVIDER_ERROR__") ? "error" : "success",
+                  });
+
+                  if (message.includes("__FAKE_PROVIDER_ERROR__")) {
+                    throw Object.assign(new Error("Deterministic fake provider failure"), {
+                      status: 400,
+                      code: "FAKE_PROVIDER_ERROR",
+                    });
+                  }
+
+                  return { text: "FAKE_GEMINI_OK:" + message };
+                },
+              },
+            };
+
+            return actualService.generateAiReply({ ...args, clientOverride });
+          }
+          ADAPTER
+
+          cat > "$TMP_DIR/run-http-scenarios.mjs" <<'TESTS'
+          import testAssert from "node:assert/strict";
+          import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+          import request from "supertest";
+          import bcrypt from "bcryptjs";
+          import { app } from "./unused-placeholder.mjs".replace("./unused-placeholder.mjs", process.env.INTERVIUM_SERVER_MODULE);
+          import pool from "./unused-placeholder.mjs".replace("./unused-placeholder.mjs", process.env.INTERVIUM_DATABASE_MODULE);
+
+          const sha = process.env.INTERVIUM_REFERENCE_SHA;
+          const resultFile = process.env.INTERVIUM_RESULTS_FILE;
+          const logFile = process.env.INTERVIUM_TEST_LOG;
+          const scenarioNames = [
+            "1. Création d'une conversation",
+            "2. Premier message HTTP et réponse simulée",
+            "3. Persistance des messages",
+            "4. Deuxième message dans la même conversation",
+            "5. Gestion d'une erreur du fournisseur simulé",
+            "6. Récupération de l'historique",
+          ];
+          const report = {
+            referenceSha: sha,
+            nodeVersion: process.version,
+            migrationStatus: "VALIDÉ",
+            adapter: { status: "NON EXÉCUTÉ", details: "Précontrôle en attente." },
+            scenarios: scenarioNames.map((name) => ({ name, status: "NON EXÉCUTÉ", details: "Non lancé." })),
+          };
+
+          function save() {
+            writeFileSync(resultFile, JSON.stringify(report, null, 2) + "\n");
+          }
+          function log(message) {
+            appendFileSync(logFile, message + "\n");
+            console.log(message);
+          }
+          function scenario(index, callback) {
+            return (async () => {
+              try {
+                const details = await callback();
+                report.scenarios[index] = { name: scenarioNames[index], status: "VALIDÉ", details };
+                log(`[VALIDÉ] ${scenarioNames[index]} — ${details}`);
+              } catch (error) {
+                report.scenarios[index] = {
+                  name: scenarioNames[index],
+                  status: "ÉCHEC",
+                  details: error?.stack || String(error),
+                };
+                log(`[ÉCHEC] ${scenarioNames[index]} — ${error?.message || error}`);
+              }
+              save();
+            })();
+          }
+
+          async function main() {
+            save();
+            if (sha !== "b874360eeacd305614f29447c48ad6d449fd209a") {
+              throw new Error("The runner received an unexpected reference SHA.");
+            }
+
+            const migration = await pool.query("SELECT current_database() AS database_name, inet_server_addr()::text AS server_address");
+            testAssert.equal(migration.rows[0].database_name, "intervium_validation");
+            testAssert.equal(migration.rows[0].server_address, "127.0.0.1");
+
+            const company = await pool.query(
+              "INSERT INTO entreprises(nom) VALUES('Intervium HTTP Validation Test') RETURNING id"
+            );
+            const password = "Workflow-Test-Password-Only-42!";
+            const passwordHash = await bcrypt.hash(password, 4);
+            await pool.query(
+              `INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version)
+               VALUES($1,'HTTP Validation Admin','http-validation@example.test',$2,'ADMIN','2026-07-17')`,
+              [company.rows[0].id, passwordHash]
+            );
+
+            const agent = request.agent(app);
+            const login = await agent.post("/api/auth/login").send({
+              email: "http-validation@example.test",
+              password,
+            });
+            testAssert.equal(login.status, 200, JSON.stringify(login.body));
+            if (login.body.setup_token) {
+              const skipped = await agent.post("/api/auth/totp/skip").send({
+                setup_token: login.body.setup_token,
+              });
+              testAssert.equal(skipped.status, 204, JSON.stringify(skipped.body));
+            }
+            const authenticated = await agent.get("/api/auth/me");
+            testAssert.equal(authenticated.status, 200, JSON.stringify(authenticated.body));
+
+            // Mandatory preflight: this must traverse the real Express route and reach the fake provider.
+            const preflight = await agent.post("/api/ai/chat").send({
+              message: "__PREFLIGHT_FAKE_PROVIDER_INJECTION__",
+            });
+            testAssert.equal(preflight.status, 201, JSON.stringify(preflight.body));
+            testAssert.equal(
+              preflight.body.reply,
+              "FAKE_GEMINI_OK:__PREFLIGHT_FAKE_PROVIDER_INJECTION__",
+            );
+
+            const loaderEvents = readFileSync(process.env.INTERVIUM_LOADER_REPORT, "utf8")
+              .split("\n").filter(Boolean).map((line) => JSON.parse(line));
+            const adapterEvents = readFileSync(process.env.INTERVIUM_ADAPTER_REPORT, "utf8")
+              .split("\n").filter(Boolean).map((line) => JSON.parse(line));
+            testAssert.equal(loaderEvents.length, 1, "Exactly one route import must be intercepted.");
+            testAssert.equal(loaderEvents[0].event, "intercept");
+            testAssert.equal(loaderEvents[0].specifier, "../services/ai.js");
+            testAssert.equal(loaderEvents[0].parentURL, loaderEvents[0].expectedParentURL);
+            testAssert.equal(adapterEvents.filter((event) => event.event === "adapter-loaded").length, 1);
+            testAssert.equal(adapterEvents.filter((event) => event.event === "route-service-wrapper-called").length, 1);
+            testAssert.equal(adapterEvents.filter((event) => event.event === "fake-provider-called").length, 1);
+
+            report.adapter = {
+              status: "VALIDÉ",
+              details: "Import ESM unique de Backend/routes/ai.js intercepté; exports réels conservés; précontrôle HTTP /api/ai/chat reçu par le faux client; aucun autre import remplacé.",
+            };
+            save();
+            log("[PRÉCONTRÔLE VALIDÉ] La route HTTP utilise réellement generateAiReply avec clientOverride; un seul import ESM ciblé a été intercepté.");
+
+            await scenario(0, async () => {
+              const response = await agent.post("/api/ai/conversations").send({ titre: "Scénario 1" });
+              testAssert.equal(response.status, 201, JSON.stringify(response.body));
+              testAssert.ok(response.body.conversation?.id);
+              return `HTTP 201; conversation id=${response.body.conversation.id}`;
+            });
+
+            await scenario(1, async () => {
+              const response = await agent.post("/api/ai/chat").send({ message: "SCENARIO_2_FIRST_MESSAGE" });
+              testAssert.equal(response.status, 201, JSON.stringify(response.body));
+              testAssert.equal(response.body.reply, "FAKE_GEMINI_OK:SCENARIO_2_FIRST_MESSAGE");
+              testAssert.ok(response.body.conversation?.id);
+              return `HTTP 201; réponse déterministe reçue; conversation id=${response.body.conversation.id}`;
+            });
+
+            await scenario(2, async () => {
+              const created = await agent.post("/api/ai/conversations").send({ titre: "Scénario 3 persistance" });
+              testAssert.equal(created.status, 201, JSON.stringify(created.body));
+              const id = created.body.conversation.id;
+              const sent = await agent.post(`/api/ai/conversations/${id}/messages`).send({ message: "SCENARIO_3_PERSISTENCE" });
+              testAssert.equal(sent.status, 200, JSON.stringify(sent.body));
+              const history = await agent.get(`/api/ai/conversations/${id}`);
+              testAssert.equal(history.status, 200, JSON.stringify(history.body));
+              testAssert.deepEqual(history.body.messages.map((message) => message.role), ["user", "assistant"]);
+              testAssert.equal(history.body.messages[0].content, "SCENARIO_3_PERSISTENCE");
+              testAssert.equal(history.body.messages[1].content, "FAKE_GEMINI_OK:SCENARIO_3_PERSISTENCE");
+              return `HTTP 200; deux messages persistés et relus en base pour conversation ${id}`;
+            });
+
+            await scenario(3, async () => {
+              const created = await agent.post("/api/ai/conversations").send({ titre: "Scénario 4 continuité" });
+              testAssert.equal(created.status, 201, JSON.stringify(created.body));
+              const id = created.body.conversation.id;
+              const first = await agent.post(`/api/ai/conversations/${id}/messages`).send({ message: "SCENARIO_4_FIRST" });
+              testAssert.equal(first.status, 200, JSON.stringify(first.body));
+              const second = await agent.post(`/api/ai/conversations/${id}/messages`).send({ message: "SCENARIO_4_SECOND" });
+              testAssert.equal(second.status, 200, JSON.stringify(second.body));
+              testAssert.equal(second.body.conversation.id, id);
+              testAssert.equal(second.body.reply, "FAKE_GEMINI_OK:SCENARIO_4_SECOND");
+              const history = await agent.get(`/api/ai/conversations/${id}`);
+              testAssert.equal(history.status, 200, JSON.stringify(history.body));
+              testAssert.deepEqual(history.body.messages.map((message) => message.role), ["user", "assistant", "user", "assistant"]);
+              return `HTTP 200; deux échanges conservés dans la même conversation ${id}`;
+            });
+
+            await scenario(4, async () => {
+              const response = await agent.post("/api/ai/chat").send({ message: "__FAKE_PROVIDER_ERROR__" });
+              testAssert.equal(response.status, 502, JSON.stringify(response.body));
+              testAssert.equal(response.body.code, "AI_UNAVAILABLE");
+              testAssert.ok(response.body.conversation?.id);
+              const history = await agent.get(`/api/ai/conversations/${response.body.conversation.id}`);
+              testAssert.equal(history.status, 200, JSON.stringify(history.body));
+              testAssert.deepEqual(history.body.messages.map((message) => message.role), ["user", "assistant"]);
+              return `HTTP 502 / AI_UNAVAILABLE; erreur simulée persistée dans conversation ${response.body.conversation.id}`;
+            });
+
+            await scenario(5, async () => {
+              const created = await agent.post("/api/ai/conversations").send({ titre: "Scénario 6 historique" });
+              testAssert.equal(created.status, 201, JSON.stringify(created.body));
+              const id = created.body.conversation.id;
+              const sent = await agent.post(`/api/ai/conversations/${id}/messages`).send({ message: "SCENARIO_6_HISTORY" });
+              testAssert.equal(sent.status, 200, JSON.stringify(sent.body));
+              const history = await agent.get(`/api/ai/conversations/${id}`);
+              testAssert.equal(history.status, 200, JSON.stringify(history.body));
+              testAssert.equal(history.body.conversation.id, id);
+              testAssert.equal(history.body.messages.length, 2);
+              testAssert.equal(history.body.messages[1].content, "FAKE_GEMINI_OK:SCENARIO_6_HISTORY");
+              return `HTTP 200; historique complet récupéré pour conversation ${id}`;
+            });
+
+            const finalAdapterEvents = readFileSync(process.env.INTERVIUM_ADAPTER_REPORT, "utf8")
+              .split("\n").filter(Boolean).map((line) => JSON.parse(line));
+            const wrapperCalls = finalAdapterEvents.filter((event) => event.event === "route-service-wrapper-called").length;
+            const providerCalls = finalAdapterEvents.filter((event) => event.event === "fake-provider-called").length;
+            testAssert.equal(wrapperCalls, 7, "One preflight plus six scenario provider invocations expected.");
+            testAssert.equal(providerCalls, 7, "The fake provider must receive every invocation, including the error case.");
+
+            report.adapter.details += " Compteurs finaux: 7 appels au wrapper et 7 appels au faux fournisseur (précontrôle inclus).";
+            report.overall = report.scenarios.every((entry) => entry.status === "VALIDÉ") ? "VALIDÉ" : "ÉCHEC";
+            save();
+            log(`[BILAN] ${report.scenarios.filter((entry) => entry.status === "VALIDÉ").length}/6 scénarios VALIDÉS; aucun appel Gemini réel.`);
+            if (report.overall !== "VALIDÉ") process.exitCode = 1;
+          }
+
+          try {
+            await main();
+          } catch (error) {
+            report.preflightError = error?.stack || String(error);
+            report.adapter = {
+              status: "ÉCHEC",
+              details: "Le précontrôle obligatoire n'a pas établi l'injection HTTP du faux fournisseur.",
+            };
+            report.scenarios = report.scenarios.map((entry) => entry.status === "NON EXÉCUTÉ"
+              ? { ...entry, details: "Non exécuté: précontrôle ou préparation bloquante." }
+              : entry);
+            save();
+            log(`[ARRÊT] ${error?.stack || error}`);
+            process.exitCode = 1;
+          } finally {
+            await pool.end().catch(() => {});
+          }
+          TESTS
+
+          # Resolve imports in the temporary runner without changing application files.
+          sed -i "s|process.env.INTERVIUM_SERVER_MODULE|'${GITHUB_WORKSPACE}/Backend/server.js'|" "$TMP_DIR/run-http-scenarios.mjs"
+          sed -i "s|process.env.INTERVIUM_DATABASE_MODULE|'${GITHUB_WORKSPACE}/Backend/config/database.js'|" "$TMP_DIR/run-http-scenarios.mjs"
+
+          export INTERVIUM_SERVER_MODULE="$GITHUB_WORKSPACE/Backend/server.js"
+          export INTERVIUM_DATABASE_MODULE="$GITHUB_WORKSPACE/Backend/config/database.js"
+
+          if ! pg_isready -h 127.0.0.1 -p 5432 -U intervium -d intervium_validation; then
+            echo "PostgreSQL isolated service is not ready." | tee "$ARTIFACT_DIR/migrations.log"
+            exit 1
+          fi
+
+          if npm --prefix Backend run migrate > "$ARTIFACT_DIR/migrations.log" 2>&1; then
+            echo "MIGRATIONS=VALIDÉ" | tee "$ARTIFACT_DIR/migration-status.txt"
+          else
+            echo "MIGRATIONS=ÉCHEC" | tee "$ARTIFACT_DIR/migration-status.txt"
+            cat "$ARTIFACT_DIR/migrations.log"
+            exit 1
+          fi
+
+          node --experimental-loader "$TMP_DIR/loader.mjs" "$TMP_DIR/run-http-scenarios.mjs" 2>&1 | tee "$ARTIFACT_DIR/runner-console.log"
+          RUN_STATUS=${PIPESTATUS[0]}
+          echo "RUN_STATUS=$RUN_STATUS" > "$ARTIFACT_DIR/exit-status.txt"
+          exit "$RUN_STATUS"
+
+      - name: Record environment and source proof
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/intervium-ai-http-validation-artifacts"
+          {
+            echo "reference_sha=b874360eeacd305614f29447c48ad6d449fd209a"
+            echo "workflow_commit_sha=$GITHUB_SHA"
+            echo "trigger_ref=$GITHUB_REF"
+            echo "node=$(node --version 2>/dev/null || echo unavailable)"
+            echo "npm=$(npm --version 2>/dev/null || echo unavailable)"
+            echo "database_host=127.0.0.1"
+            echo "database_name=intervium_validation"
+            echo "gemini_api_key_present=no"
+          } > "$RUNNER_TEMP/intervium-ai-http-validation-artifacts/environment.txt"
+
+      - name: Upload validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: intervium-ai-http-validation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/intervium-ai-http-validation-artifacts/
+          if-no-files-found: warn
+          retention-days: 30
