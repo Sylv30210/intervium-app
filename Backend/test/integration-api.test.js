@@ -471,15 +471,23 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         const todayResult = await pool.query("SELECT CURRENT_DATE::text AS today");
         const todayDate = todayResult.rows[0].today;
         const ownPlanningReport = await agent.post("/api/interventions").send({
-            client_id: automaticClientId, technicien_id: technician.rows[0].id,
+            client_id: automaticClientId,
             titre: "Planning IA technicien connecté", creation_type: "PLANIFIEE",
             statut: "PLANIFIEE", date_intervention: todayDate, donnees_rapport: {},
         }).expect(201);
         const otherPlanningReport = await agent.post("/api/interventions").send({
-            client_id: automaticClientId, technicien_id: otherTechnician.rows[0].id,
+            client_id: automaticClientId,
             titre: "Planning IA autre technicien", creation_type: "PLANIFIEE",
             statut: "PLANIFIEE", date_intervention: todayDate, donnees_rapport: {},
         }).expect(201);
+        await pool.query(
+            "UPDATE interventions SET technicien_id=$1 WHERE id=$2 AND entreprise_id=$3",
+            [technician.rows[0].id, ownPlanningReport.body.id, firstCompany.rows[0].id]
+        );
+        await pool.query(
+            "UPDATE interventions SET technicien_id=$1 WHERE id=$2 AND entreprise_id=$3",
+            [otherTechnician.rows[0].id, otherPlanningReport.body.id, firstCompany.rows[0].id]
+        );
         // Deliberately grant the broader report permission: planning and /stats remain personal.
         await pool.query(
             "UPDATE utilisateurs SET permissions=$1::jsonb WHERE id=$2 AND entreprise_id=$3",
