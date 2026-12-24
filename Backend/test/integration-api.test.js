@@ -119,6 +119,8 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
     };
     let originalAdminAgent;
     let originalAdminUser;
+    let emailAgent;
+    let emailContext;
     try {
         await agent.put("/api/ai/settings").send({
             mode: "deny_all",
@@ -504,7 +506,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             "INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version) VALUES($1,'Admin email IA','ai-email-admin@example.test',$2,'ADMIN','2026-07-17') RETURNING id",
             [firstCompany.rows[0].id, hash]
         );
-        const emailAgent = request.agent(app);
+        emailAgent = request.agent(app);
         await pool.query("DELETE FROM rate_limits WHERE limiter_key LIKE 'auth:%' OR limiter_key LIKE 'auth-account:%'");
         const emailLogin = await emailAgent.post("/api/auth/login").send({ email: "ai-email-admin@example.test", password }).expect(200);
         if (emailLogin.body.mfa_setup_required) {
@@ -515,7 +517,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             "SELECT u.id,u.entreprise_id,u.role,u.nom,u.session_version,s.id AS session_id FROM utilisateurs u JOIN user_sessions s ON s.utilisateur_id=u.id AND s.entreprise_id=u.entreprise_id WHERE u.id=$1 AND s.revoked_at IS NULL AND s.expires_at>NOW() ORDER BY s.expires_at DESC LIMIT 1",
             [emailAdminUser.rows[0].id]
         );
-        const emailContext = { ...aiContext, user: { ...emailSession.rows[0], home_entreprise_id: emailSession.rows[0].entreprise_id }, toolCallId: "integration-ai-email-confirmation" };
+        emailContext = { ...aiContext, user: { ...emailSession.rows[0], home_entreprise_id: emailSession.rows[0].entreprise_id }, toolCallId: "integration-ai-email-confirmation" };
         const emailPendingAction = await runAiTool("send_report", {
             id: reportActionResult.id, recipients: ["client@example.test"],
         }, emailContext);
