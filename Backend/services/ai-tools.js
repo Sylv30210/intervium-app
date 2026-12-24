@@ -204,11 +204,11 @@ const reportSchema={type:"object",properties:{client_id:{type:"integer"},equipem
 const addId=s=>({type:"object",properties:{id:{type:"integer"},...s.properties},required:["id"]});
 const reportUpdateSchema={type:"object",properties:{
  id:{type:"integer"},expected_version:{type:"integer",minimum:1},
- client_id:{type:"integer"},equipement_id:{type:["integer","null"]},technicien_id:{type:["integer","null"]},
+ client_id:{type:"integer"},equipement_id:{type:"integer",nullable:true},technicien_id:{type:"integer",nullable:true},
  titre:{type:"string"},description:{type:"string"},adresse_chantier:{type:"string"},travaux_demandes:{type:"string"},
  compte_rendu:{type:"string"},statut:{type:"string",enum:["PLANIFIEE","EN_COURS","TERMINEE","ANNULEE"]},
- date_intervention:{type:"string"},heure:{type:"string"},modele_rapport_id:{type:["integer","null"]},donnees_rapport:{type:"object"}
-},required:["id"],additionalProperties:false};
+ date_intervention:{type:"string"},heure:{type:"string"},modele_rapport_id:{type:"integer",nullable:true},donnees_rapport:{type:"object"}
+},required:["id"]};
 const templateSchema={type:"object",properties:{nom:{type:"string"},description:{type:"string"},sections:{type:"array",items:{type:"object"}},pdf_config:{type:"object"},actif:{type:"boolean"}},required:["nom","sections"]};
 const documentSchema={"type":"object","properties":{"client_id":{"type":"integer"},"type":{"type":"string","enum":["DEVIS","FACTURE","AVOIR"]},"statut":{"type":"string","enum":["BROUILLON","ENVOYE","ACCEPTE","PAYE","ANNULE"]},"date_emission":{"type":"string"},"date_echeance":{"type":"string"},"devise":{"type":"string"},"mode_paiement":{"type":"string"},"notes":{"type":"string"},"lignes":{"type":"array","items":{"type":"object","properties":{"description":{"type":"string"},"quantite":{"type":"number"},"prix_unitaire":{"type":"number"},"taux_tva":{"type":"number"}},"required":["description","quantite","prix_unitaire"]}}},"required":["client_id","type","lignes"]};
 
