@@ -188,9 +188,33 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             date_intervention: "2026-12-23", compte_rendu: "Rapport créé via les outils métier.",
             donnees_rapport: {},
         }, { ...aiContext, toolCallId: "integration-ai-auto-report" });
-        assert.equal(reportAction.action_completed, true);
-        assert.equal(reportAction.result.statut, "PLANIFIEE");
-        assert.match(reportAction.result.numero_rapport, /^\d{4}-\d{4}$/);
+        assert.equal(reportAction.confirmation_required, true, "create_report must always require confirmation, including allow_all.");
+        const pendingReport = await pool.query("SELECT status FROM ai_actions WHERE id=$1", [reportAction.action_id]);
+        assert.equal(pendingReport.rows[0]?.status, "PENDING");
+        const beforeReportConfirmation = await pool.query(
+            "SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1 AND titre='Rapport IA integration'",
+            [aiContext.user.entreprise_id]
+        );
+        assert.equal(beforeReportConfirmation.rows[0].count, 0, "No intervention may exist before explicit confirmation.");
+        const reportConfirmation = await agent.post("/api/ai/actions/" + reportAction.action_id + "/confirm").send({}).expect(200);
+        assert.equal(reportConfirmation.body.action.status, "EXECUTED");
+        const createdReport = reportConfirmation.body.action.result.result;
+        assert.equal(createdReport.statut, "PLANIFIEE");
+        assert.match(createdReport.numero_rapport, /^\d{4}-\d{4}$/);
+        const reportActionResult = createdReport;
+        const reportAfterConfirmation = await pool.query(
+            "SELECT id,numero_rapport,statut FROM interventions WHERE entreprise_id=$1 AND titre='Rapport IA integration'",
+            [aiContext.user.entreprise_id]
+        );
+        assert.equal(reportAfterConfirmation.rowCount, 1);
+        assert.equal(Number(reportAfterConfirmation.rows[0].id), Number(reportActionResult.id));
+        const replayedReportConfirmation = await agent.post("/api/ai/actions/" + reportAction.action_id + "/confirm").send({}).expect(404);
+        assert.match(replayedReportConfirmation.body.error, /introuvable/);
+        const reportAfterReplay = await pool.query(
+            "SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1 AND titre='Rapport IA integration'",
+            [aiContext.user.entreprise_id]
+        );
+        assert.equal(reportAfterReplay.rows[0].count, 1, "Repeated confirmation must not create a duplicate.");
 
         const updatedEquipment = await runAiTool("update_equipment", {
             id: Number(machineAction.result.id), client_id: automaticClientId, type: "Pompe modifiée",
@@ -211,8 +235,10 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             client_id: automaticClientId, titre: "Rapport IA à supprimer", creation_type: "PLANIFIEE",
             statut: "PLANIFIEE", date_intervention: "2026-12-24", donnees_rapport: {},
         }, { ...aiContext, toolCallId: "integration-ai-create-report-delete" });
-        assert.equal(disposableReport.action_completed, true);
-        const reportDelete = await runAiTool("delete_report", { id: Number(disposableReport.result.id) }, {
+        assert.equal(disposableReport.confirmation_required, true);
+        const disposableReportConfirmation = await agent.post("/api/ai/actions/" + disposableReport.action_id + "/confirm").send({}).expect(200);
+        const disposableReportId = Number(disposableReportConfirmation.body.action.result.result.id);
+        const reportDelete = await runAiTool("delete_report", { id: disposableReportId }, {
             ...aiContext, toolCallId: "integration-ai-delete-report",
         });
         assert.equal(reportDelete.confirmation_required, true);
@@ -266,7 +292,10 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             date_intervention: "2026-12-24", compte_rendu: "Intervention sans machine.",
             donnees_rapport: {},
         }, { ...aiContext, toolCallId: "integration-ai-report-no-equipment" });
-        assert.equal(noEquipmentReport.action_completed, true);
+        assert.equal(noEquipmentReport.confirmation_required, true);
+        const noEquipmentConfirmation = await agent.post("/api/ai/actions/" + noEquipmentReport.action_id + "/confirm").send({}).expect(200);
+        assert.equal(noEquipmentConfirmation.body.action.status, "EXECUTED");
+        const noEquipmentReportId = Number(noEquipmentConfirmation.body.action.result.result.id);
 
         const completeClientFiche = await runAiTool("get_client", {
             id: automaticClientId, limit: 50, offset: 0,
@@ -276,7 +305,8 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             assert.ok(Array.isArray(completeClientFiche[key]), `get_client must return ${key}`);
         }
         assert.ok(completeClientFiche.equipements.some((entry) => Number(entry.id) === Number(machineAction.result.id)));
-        assert.ok(completeClientFiche.interventions.some((entry) => Number(entry.id) === Number(reportAction.result.id)));
+        assert.ok(completeClientFiche.interventions.some((entry) => Number(entry.id) === Number(reportActionResult.id)));
+        assert.ok(completeClientFiche.interventions.some((entry) => Number(entry.id) === noEquipmentReportId));
         assert.ok(completeClientFiche.contacts.some((entry) => Number(entry.id) === contactId));
 
         await agent.put("/api/ai/settings").send({
