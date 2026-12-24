@@ -54,7 +54,7 @@ jobs:
       - name: Checkout exact tested application commit
         uses: actions/checkout@v4
         with:
-          ref: 10a8760f568ebddd79a8fa6258e41033d0da6517
+          ref: 7d60ee6f9ab326d6e5cdd8567de69ebf496e8d78
           fetch-depth: 1
           persist-credentials: false
 
