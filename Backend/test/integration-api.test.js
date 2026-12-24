@@ -307,6 +307,14 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         const historyRows = [...historyPageOne.interventions, ...historyPageTwo.interventions];
         assert.ok(historyRows.some((entry) => Number(entry.id) === Number(noEquipmentReport.result.id) && entry.equipement_type === null));
         assert.ok(historyRows.some((entry) => Number(entry.id) === Number(reportAction.result.id)));
+        const foreignHistoryClient = await pool.query(
+            "INSERT INTO clients(entreprise_id,nom) VALUES($1,'Client externe IA') RETURNING id",
+            [secondCompany.rows[0].id],
+        );
+        const foreignClientHistory = await runAiTool("get_client_history", {
+            id: Number(foreignHistoryClient.rows[0].id), limit: 50, offset: 0,
+        }, aiContext);
+        assert.match(foreignClientHistory.error || "", /introuvable ou inaccessible/);
         const contactUpdate = await runAiTool("update_client_contact", {
             client_id: automaticClientId, contact_id: contactId, nom: "Contact IA modifié", email: "contact@example.test",
             fonction: "Test", telephone: "0102030405", destinataire_rapport: true,
