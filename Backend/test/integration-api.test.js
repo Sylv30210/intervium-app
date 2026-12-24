@@ -573,7 +573,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
             "INSERT INTO clients(entreprise_id,nom) VALUES($1,'Client tenant B pour isolation IA') RETURNING id",
             [secondCompany.rows[0].id]
         );
-        const foreignTenantReport = await setupAgent.post("/api/interventions").send({
+        const foreignTenantReport = await enrolledAdmin.post("/api/interventions").send({
             client_id: foreignTenantReportClient.rows[0].id,
             titre: "Rapport tenant B invisible depuis tenant A",
             creation_type: "PLANIFIEE", statut: "PLANIFIEE",
