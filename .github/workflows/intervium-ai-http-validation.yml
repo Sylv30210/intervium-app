@@ -142,6 +142,25 @@ jobs:
           : > "$INTERVIUM_ADAPTER_REPORT"
           : > "$INTERVIUM_TEST_LOG"
 
+          node --input-type=module <<'INITIAL_RESULTS'
+          import { writeFileSync } from "node:fs";
+          const names = [
+            "1. Création d'une conversation",
+            "2. Premier message HTTP et réponse simulée",
+            "3. Persistance des messages",
+            "4. Deuxième message dans la même conversation",
+            "5. Gestion d'une erreur du fournisseur simulé",
+            "6. Récupération de l'historique",
+          ];
+          writeFileSync(process.env.INTERVIUM_RESULTS_FILE, JSON.stringify({
+            referenceSha: process.env.INTERVIUM_REFERENCE_SHA,
+            nodeVersion: process.version,
+            migrationStatus: "NON EXÉCUTÉ",
+            adapter: { status: "NON EXÉCUTÉ", details: "Précontrôle non lancé." },
+            scenarios: names.map((name) => ({ name, status: "NON EXÉCUTÉ", details: "Préconditions non satisfaites ou scénario non lancé." })),
+          }, null, 2) + "\\n");
+          INITIAL_RESULTS
+
           cat > "$TMP_DIR/loader.mjs" <<'LOADER'
           import { appendFileSync } from "node:fs";
           import { pathToFileURL } from "node:url";
@@ -455,14 +474,18 @@ jobs:
 
           if npm --prefix Backend run migrate > "$ARTIFACT_DIR/migrations.log" 2>&1; then
             echo "MIGRATIONS=VALIDÉ" | tee "$ARTIFACT_DIR/migration-status.txt"
+            node --input-type=module -e 'import fs from "node:fs"; const p=process.env.INTERVIUM_RESULTS_FILE; const r=JSON.parse(fs.readFileSync(p,"utf8")); r.migrationStatus="VALIDÉ"; fs.writeFileSync(p,JSON.stringify(r,null,2)+"\\n");'
           else
             echo "MIGRATIONS=ÉCHEC" | tee "$ARTIFACT_DIR/migration-status.txt"
+            node --input-type=module -e 'import fs from "node:fs"; const p=process.env.INTERVIUM_RESULTS_FILE; const r=JSON.parse(fs.readFileSync(p,"utf8")); r.migrationStatus="ÉCHEC"; r.scenarios=r.scenarios.map(s=>({...s,details:"Non exécuté: migrations en échec."})); fs.writeFileSync(p,JSON.stringify(r,null,2)+"\\n");'
             cat "$ARTIFACT_DIR/migrations.log"
             exit 1
           fi
 
+          set +e
           node --experimental-loader "$TMP_DIR/loader.mjs" "$TMP_DIR/run-http-scenarios.mjs" 2>&1 | tee "$ARTIFACT_DIR/runner-console.log"
           RUN_STATUS=${PIPESTATUS[0]}
+          set -e
           echo "RUN_STATUS=$RUN_STATUS" > "$ARTIFACT_DIR/exit-status.txt"
           exit "$RUN_STATUS"
 
