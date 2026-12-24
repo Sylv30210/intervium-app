@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RUN_INTEGRATION_TESTS !== "true" }, async (t) => {
+    const previousApiRateLimitMax = process.env.API_RATE_LIMIT_MAX;
+    process.env.API_RATE_LIMIT_MAX = "100000";
     const [{ default: request }, { default: bcrypt }, { runMigrations }, { app }, { default: pool }, { default: sharp }, { createPersistentRateLimiter }, { generate, generateSecret }, { encryptSecret }] = await Promise.all([
         import("supertest"), import("bcryptjs"), import("../database/migrate.js"), import("../server.js"), import("../config/database.js"), import("sharp"), import("../middleware/security.js"), import("otplib"), import("../services/secret-box.js"),
     ]);
@@ -855,6 +857,8 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         await new Promise((resolve) => internalServer.close(resolve));
         if (previousPort === undefined) delete process.env.PORT;
         else process.env.PORT = previousPort;
+        if (previousApiRateLimitMax === undefined) delete process.env.API_RATE_LIMIT_MAX;
+        else process.env.API_RATE_LIMIT_MAX = previousApiRateLimitMax;
     }
 
     const supportSecret = generateSecret();
