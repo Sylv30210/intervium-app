@@ -124,7 +124,7 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
-          TMP_DIR="$RUNNER_TEMP/intervium-ai-http-validation"
+          TMP_DIR="$GITHUB_WORKSPACE/Backend/.tmp-ai-http-validation"
           ARTIFACT_DIR="$RUNNER_TEMP/intervium-ai-http-validation-artifacts"
           mkdir -p "$TMP_DIR" "$ARTIFACT_DIR"
           trap 'rm -rf "$TMP_DIR"' EXIT
