@@ -127,14 +127,26 @@ export async function generateAiReply({ message, history = [], user, conversatio
                 model: aiModelName(), contents,
                 config: { systemInstruction: SYSTEM_INSTRUCTION, maxOutputTokens: 1024, tools: [{ functionDeclarations: AI_TOOL_DECLARATIONS }] },
             }, attemptState);
-            const calls = Array.isArray(response.functionCalls) ? response.functionCalls.slice(0, 4) : [];
+            // Keep the provider's original function-call parts intact. Gemini 3 may attach
+            // thoughtSignature metadata to these parts; rebuilding them from response.functionCalls
+            // silently drops that metadata and makes the next tool round fail with HTTP 400.
+            const candidateParts = response.candidates?.[0]?.content?.parts;
+            const functionCallParts = Array.isArray(candidateParts)
+                ? candidateParts.filter((part) => typeof part?.functionCall?.name === "string").slice(0, 4)
+                : [];
+            const calls = Array.isArray(response.functionCalls)
+                ? response.functionCalls.slice(0, 4)
+                : functionCallParts.map((part) => part.functionCall);
             if (!calls.length) {
                 const text = response.text?.trim();
                 if (!text) throw new AiServiceError("Intervium AI n'a pas produit de réponse.", { status: 502, code: "AI_EMPTY_RESPONSE" });
                 return { reply: redactAiSensitiveText(text), toolCalls: round, providerAttempts: attemptState.records };
             }
             if (round === MAX_TOOL_ROUNDS) throw new AiServiceError("Intervium AI a atteint la limite de consultations autorisées.", { status: 422, code: "AI_TOOL_LIMIT" });
-            contents.push({ role: "model", parts: calls.map((call) => ({ functionCall: { name: call.name, args: call.args || {}, id: call.id } })) });
+            const modelFunctionCallParts = functionCallParts.length
+                ? functionCallParts
+                : calls.map((call) => ({ functionCall: { name: call.name, args: call.args || {}, id: call.id } }));
+            contents.push({ role: "model", parts: modelFunctionCallParts });
             const batchContainsRead = calls.some((call) => !isAiMutationTool(call.name));
             const results = await Promise.all(calls.map(async (call) => {
                 const isMutation = isAiMutationTool(call.name);
