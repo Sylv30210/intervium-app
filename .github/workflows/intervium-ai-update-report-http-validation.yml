@@ -48,7 +48,7 @@ jobs:
       STAGING_EMAIL_CREDENTIALS_ENCRYPTION_KEY: "workflow-only-email-key-not-for-any-other-environment-2026"
       AI_DAILY_USER_LIMIT: "100"
       AI_DAILY_COMPANY_LIMIT: "1000"
-      INTERVIUM_REFERENCE_SHA: 10a8760f568ebddd79a8fa6258e41033d0da6517
+      INTERVIUM_REFERENCE_SHA: 7d60ee6f9ab326d6e5cdd8567de69ebf496e8d78
 
     steps:
       - name: Checkout exact tested application commit
@@ -155,11 +155,12 @@ jobs:
             const target = Number(process.env.INTERVIUM_UPDATE_TARGET_ID);
             const version = Number(process.env.INTERVIUM_UPDATE_VERSION);
             const calls = {
-              SCENARIO_1_UPDATE_REPORT: { name: "update_report", args: { id: target, expected_version: Number(process.env.INTERVIUM_UPDATE_INITIAL_VERSION), compte_rendu: "AIU_UPDATED_AFTER_CONFIRMATION" } },
+              SCENARIO_1_UPDATE_REPORT: { name: "update_report", args: { id: target, compte_rendu: "AIU_UPDATED_AFTER_CONFIRMATION" } },
               SCENARIO_2_UPDATE_REPORT_REJECT: { name: "update_report", args: { id: target, expected_version: Number(process.env.INTERVIUM_UPDATE_INITIAL_VERSION), titre: "AIU_REJECTED_CHANGE" } },
               SCENARIO_3_UPDATE_REPORT_STALE_VERSION: { name: "update_report", args: { id: target, expected_version: Number(process.env.INTERVIUM_UPDATE_INITIAL_VERSION), compte_rendu: "AIU_STALE_WRITE_MUST_FAIL" } },
               SCENARIO_4_UPDATE_REPORT_LOCKED: { name: "update_report", args: { id: Number(process.env.INTERVIUM_UPDATE_LOCKED_ID), expected_version: Number(process.env.INTERVIUM_UPDATE_LOCKED_VERSION), compte_rendu: "AIU_LOCKED_CHANGE" } },
               SECURITY_TECH_UPDATE_OWN: { name: "update_report", args: { id: Number(process.env.INTERVIUM_UPDATE_TECH_OWN_ID), expected_version: Number(process.env.INTERVIUM_UPDATE_TECH_OWN_VERSION), compte_rendu: "AIU_TECH_OWN_UPDATED" } },
+              SECURITY_TECH_UPDATE_FORBIDDEN_FIELD: { name: "update_report", args: { id: Number(process.env.INTERVIUM_UPDATE_TECH_OWN_ID), expected_version: Number(process.env.INTERVIUM_UPDATE_TECH_OWN_VERSION), titre: "AIU_TECH_FORBIDDEN_TITLE" } },
               SECURITY_TECH_UPDATE_OTHER: { name: "update_report", args: { id: Number(process.env.INTERVIUM_UPDATE_TECH_OTHER_ID), expected_version: 1, compte_rendu: "AIU_TECH_OTHER_MUST_FAIL" } },
               SECURITY_TECH_UPDATE_REVOKED: { name: "update_report", args: { id: Number(process.env.INTERVIUM_UPDATE_TECH_OWN_ID), expected_version: Number(process.env.INTERVIUM_UPDATE_TECH_OWN_VERSION), compte_rendu: "AIU_REVOKED_PERMISSION_MUST_FAIL" } },
               SECURITY_CLIENT_UPDATE: { name: "update_report", args: { id: target, expected_version: version, compte_rendu: "AIU_CLIENT_MUST_FAIL" } },
@@ -228,7 +229,12 @@ jobs:
           npm run check > "$ARTIFACT_DIR/check.log" 2>&1
           npm run release:check > "$ARTIFACT_DIR/release-check.log" 2>&1
           node --check Backend/scripts/ai-update-report-http-validation.mjs
+          set +e
           node --experimental-loader "$TMP_DIR/loader.mjs" Backend/scripts/ai-update-report-http-validation.mjs 2>&1 | tee "$ARTIFACT_DIR/runner-console.log"
+          RUN_STATUS=${PIPESTATUS[0]}
+          set -e
+          echo "RUN_STATUS=$RUN_STATUS" > "$ARTIFACT_DIR/exit-status.txt"
+          exit "$RUN_STATUS"
 
       - name: Cleanup temporary adapter
         if: always()
