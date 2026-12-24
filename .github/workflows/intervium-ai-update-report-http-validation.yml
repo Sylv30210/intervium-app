@@ -48,13 +48,13 @@ jobs:
       STAGING_EMAIL_CREDENTIALS_ENCRYPTION_KEY: "workflow-only-email-key-not-for-any-other-environment-2026"
       AI_DAILY_USER_LIMIT: "100"
       AI_DAILY_COMPANY_LIMIT: "1000"
-      INTERVIUM_REFERENCE_SHA: 4590c39ae1017b9f55963ad78ace4862e44efe23
+      INTERVIUM_REFERENCE_SHA: 50d025e7881500885f9c65cdb5ca9d85f70ec4b4
 
     steps:
       - name: Checkout exact tested application commit
         uses: actions/checkout@v4
         with:
-          ref: 4590c39ae1017b9f55963ad78ace4862e44efe23
+          ref: 50d025e7881500885f9c65cdb5ca9d85f70ec4b4
           fetch-depth: 1
           persist-credentials: false
 
