@@ -48,13 +48,13 @@ jobs:
       STAGING_EMAIL_CREDENTIALS_ENCRYPTION_KEY: "workflow-only-email-key-not-for-any-other-environment-2026"
       AI_DAILY_USER_LIMIT: "100"
       AI_DAILY_COMPANY_LIMIT: "1000"
-      INTERVIUM_REFERENCE_SHA: 45f2d5f68d3707a789685e0be11b747399a00ac8
+      INTERVIUM_REFERENCE_SHA: a1b2c31d6f09e45d290634f94afc64f111197eab
 
     steps:
       - name: Checkout exact tested application commit
         uses: actions/checkout@v4
         with:
-          ref: 45f2d5f68d3707a789685e0be11b747399a00ac8
+          ref: a1b2c31d6f09e45d290634f94afc64f111197eab
           fetch-depth: 1
           persist-credentials: false
 
@@ -101,7 +101,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TMP_DIR="$GITHUB_WORKSPACE/Backend/.tmp-ai-update-report-validation"
+          TMP_DIR="$GITHUB_WORKSPACE/Backend/.tmp-ai-pdf-export-validation"
           ARTIFACT_DIR="$RUNNER_TEMP/intervium-ai-pdf-export-artifacts"
           mkdir -p "$TMP_DIR" "$ARTIFACT_DIR"
           echo "$TMP_DIR" > "$RUNNER_TEMP/intervium-ai-update-tmp-dir"
