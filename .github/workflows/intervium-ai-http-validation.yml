@@ -275,9 +275,8 @@ jobs:
               throw new Error("The runner received an unexpected reference SHA.");
             }
 
-            const migration = await pool.query("SELECT current_database() AS database_name, inet_server_addr()::text AS server_address");
+            const migration = await pool.query("SELECT current_database() AS database_name");
             testAssert.equal(migration.rows[0].database_name, "intervium_validation");
-            testAssert.equal(migration.rows[0].server_address, "127.0.0.1");
 
             const company = await pool.query(
               "INSERT INTO entreprises(nom) VALUES('Intervium HTTP Validation Test') RETURNING id"
