@@ -240,6 +240,17 @@ async function main() {
     return "edit_own_reports autorise la modification de l'intervention attribuée au technicien.";
   });
 
+  await security("Technicien : champs réservés administrateur interdits", async () => {
+    process.env.INTERVIUM_UPDATE_TECH_OWN_VERSION = String((await pool.query("SELECT report_version FROM interventions WHERE id=$1", [techOwnId])).rows[0].report_version);
+    const before = await pool.query("SELECT titre,compte_rendu,report_version FROM interventions WHERE id=$1", [techOwnId]);
+    const actionId = await prepare(techAgent, "SECURITY_TECH_UPDATE_FORBIDDEN_FIELD");
+    const confirm = await techAgent.post("/api/ai/actions/" + actionId + "/confirm").send({});
+    assert.equal(confirm.status, 403, JSON.stringify(confirm.body));
+    const after = await pool.query("SELECT titre,compte_rendu,report_version FROM interventions WHERE id=$1", [techOwnId]);
+    assert.deepEqual(after.rows[0], before.rows[0]);
+    return "La route métier refuse les champs administrateur (ex. titre) au technicien, sans modifier la ligne.";
+  });
+
   await security("Technicien : intervention d'un autre technicien interdite", async () => {
     const denied = await ask(techAgent, "SECURITY_TECH_UPDATE_OTHER");
     assert.match(denied?.error || "", /pas autorisé|inaccessible/);
@@ -348,3 +359,6 @@ try {
   if (server) await new Promise(resolve => server.close(resolve));
   await pool.end().catch(() => {});
 }
+const finalExitCode = report.overall === "VALIDÉ" ? 0 : 1;
+log("[PROCESS EXIT CODE] " + finalExitCode);
+process.exitCode = finalExitCode;
