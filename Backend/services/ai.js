@@ -14,6 +14,7 @@ export class AiServiceError extends Error {
         this.code = code;
         this.upstreamStatus = upstreamStatus;
         this.upstreamType = upstreamType;
+        this.upstreamMessage = upstreamMessage;
     }
 }
 
@@ -30,6 +31,7 @@ function upstreamMetadata(error) {
     return {
         upstreamStatus: Number.isFinite(upstreamStatus) ? upstreamStatus : undefined,
         upstreamType: typeof error?.name === "string" ? error.name : undefined,
+        upstreamMessage: typeof error?.message === "string" ? redactAiSensitiveText(error.message).slice(0, 400) : undefined,
     };
 }
 
@@ -111,7 +113,7 @@ export function aiModelName() {
     return process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
 }
 
-export async function generateAiReply({ message, history = [], user, conversationId = null, baseUrl, origin, clientOverride = null }) {
+export async function generateAiReply({ message, history = [], user, conversationId = null, baseUrl, origin, clientOverride = null, toolRunner = runAiTool }) {
     const client = clientOverride || configuredClient();
     let untrustedToolOutputSeen = false;
     const contents = conversationContents(history, message);
@@ -140,7 +142,7 @@ export async function generateAiReply({ message, history = [], user, conversatio
                 return {
                     name: call.name,
                     id: call.id,
-                    output: await runAiTool(call.name, call.args || {}, {
+                    output: await toolRunner(call.name, call.args || {}, {
                         user, conversationId, baseUrl, origin,
                         toolCallId: call.id || null,
                         forceConfirmation,
@@ -148,7 +150,7 @@ export async function generateAiReply({ message, history = [], user, conversatio
                 };
             }));
             if (batchContainsRead) untrustedToolOutputSeen = true;
-            contents.push({ role: "user", parts: results.map((result) => ({ functionResponse: { name: result.name, id: result.id, response: { result: result.output } } })) });
+            contents.push({ role: "user", parts: results.map((result) => ({ functionResponse: { name: result.name, id: result.id, response: { output: result.output } } })) });
         }
     } catch (error) {
         const serviceError = toServiceError(error);

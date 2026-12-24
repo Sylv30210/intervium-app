@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateAiReply } from "../services/ai.js";
+import { buildConfirmedActionMessage } from "../services/ai-tools.js";
 
 const user = { id: 1, entreprise_id: 1, role: "ADMIN" };
 const fakeClient = (generateContent) => ({ models: { generateContent } });
@@ -71,7 +72,7 @@ test("does not retry definitive provider errors", async () => {
     });
     await assert.rejects(
         generateAiReply({ message: "test", user, clientOverride }),
-        (error) => error.code === "AI_UNAVAILABLE" && error.upstreamStatus === 400,
+        (error) => error.code === "AI_UNAVAILABLE" && error.upstreamStatus === 400 && error.upstreamMessage === "invalid request",
     );
     assert.equal(calls, 1);
 });
@@ -127,4 +128,51 @@ test("returns only token counts explicitly supplied by Gemini", async () => {
         thoughtsTokens: null,
         cachedTokens: null,
     }]);
+});
+
+
+test("returns tool results using Gemini's output envelope and matching function-call id", async () => {
+    let calls = 0;
+    const toolResult = { clients: [{ id: 29, nom: "Dupont Louis" }] };
+    const clientOverride = fakeClient(async (payload) => {
+        calls += 1;
+        if (calls === 1) {
+            return { functionCalls: [{ name: "search_clients", args: { query: "Dupont" }, id: "call-test-29" }] };
+        }
+        const responsePart = payload.contents.at(-1)?.parts?.[0]?.functionResponse;
+        assert.deepEqual(responsePart, {
+            name: "search_clients",
+            id: "call-test-29",
+            response: { output: toolResult },
+        });
+        return { text: "J'ai trouvé le client Dupont Louis." };
+    });
+    let runnerCalls = 0;
+    const result = await generateAiReply({
+        message: "Recherche Dupont",
+        user,
+        clientOverride,
+        toolRunner: async (name, args, context) => {
+            runnerCalls += 1;
+            assert.equal(name, "search_clients");
+            assert.deepEqual(args, { query: "Dupont" });
+            assert.equal(context.toolCallId, "call-test-29");
+            return toolResult;
+        },
+    });
+    assert.equal(calls, 2);
+    assert.equal(runnerCalls, 1);
+    assert.equal(result.reply, "J'ai trouvé le client Dupont Louis.");
+});
+
+
+test("records a confirmed client creation as completed context without copying private contact fields", () => {
+    const message = buildConfirmedActionMessage(
+        "create_client",
+        { args: { nom: "Dupont Louis", email: "private@example.test" } },
+        { http_status: 201, result: { id: "29", nom: "Dupont Louis", email: "private@example.test" } },
+    );
+    assert.match(message, /Client « Dupont Louis » : créé avec succès \(ID 29\)/);
+    assert.match(message, /Cette action a déjà été exécutée/);
+    assert.doesNotMatch(message, /private@example\.test/);
 });
