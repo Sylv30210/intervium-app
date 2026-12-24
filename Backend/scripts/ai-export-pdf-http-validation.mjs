@@ -197,7 +197,7 @@ async function main() {
     assert.equal(extracted.status, 0, extracted.stderr || "pdftotext failed");
     writeFileSync(process.env.INTERVIUM_PDF_TEXT_FILE, extracted.stdout);
     assert.match(extracted.stdout, /AI_PDF_CONTENT_MARKER_2026/);
-    assert.match(extracted.stdout, /Contenu unique du modèle PDF/);
+    assert.match(extracted.stdout, /CONTENU UNIQUE DU MODÈLE PDF/i);
     assert.match(extracted.stdout, /AI_PDF_FOOTER_MARKER/);
     assert.match(extracted.stdout, new RegExp("RAPPORT N° " + reportNumber));
     assert.match(extracted.stdout, /AI PDF Validation Template/);
@@ -259,7 +259,7 @@ async function main() {
     assert.equal(pdfRequests.at(-1).status, 404);
     const action = await pool.query("SELECT status,error_message FROM ai_actions WHERE utilisateur_id=$1 AND tool_name='export_report_pdf' AND request->'args'->>'id'=$2 ORDER BY created_at DESC LIMIT 1", [techId, String(techOtherId)]);
     assert.equal(action.rows[0].status, "FAILED");
-    assert.match(action.rows[0].error_message, /404/);
+    assert.match(action.rows[0].error_message, /introuvable/i);
     return "view_all_reports=false empêche l'export du rapport d'un autre technicien.";
   });
 
