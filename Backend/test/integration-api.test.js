@@ -461,6 +461,85 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(technicianReportCreateDenied.action_completed, false);
         assert.match(technicianReportCreateDenied.error, /pas autorisé à créer des rapports/);
 
+        // Planning and statistics routes always scope technicians to their own reports,
+        // independently of view_all_reports. The AI read tools must preserve that rule.
+        const otherTechnician = await pool.query(
+            `INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version,permissions)
+             VALUES($1,'Autre technicien IA','ai-tech-other@example.test',$2,'TECHNICIEN','2026-07-17',$3::jsonb) RETURNING id`,
+            [firstCompany.rows[0].id, hash, JSON.stringify({ view_all_reports: true })]
+        );
+        const todayResult = await pool.query("SELECT CURRENT_DATE::text AS today");
+        const todayDate = todayResult.rows[0].today;
+        const ownPlanningReport = await agent.post("/api/interventions").send({
+            client_id: automaticClientId, technicien_id: technician.rows[0].id,
+            titre: "Planning IA technicien connecté", creation_type: "PLANIFIEE",
+            statut: "PLANIFIEE", date_intervention: todayDate, donnees_rapport: {},
+        }).expect(201);
+        const otherPlanningReport = await agent.post("/api/interventions").send({
+            client_id: automaticClientId, technicien_id: otherTechnician.rows[0].id,
+            titre: "Planning IA autre technicien", creation_type: "PLANIFIEE",
+            statut: "PLANIFIEE", date_intervention: todayDate, donnees_rapport: {},
+        }).expect(201);
+        // Deliberately grant the broader report permission: planning and /stats remain personal.
+        await pool.query(
+            "UPDATE utilisateurs SET permissions=$1::jsonb WHERE id=$2 AND entreprise_id=$3",
+            [JSON.stringify({ view_all_reports: true, create_clients: false, create_reports: false }), technician.rows[0].id, firstCompany.rows[0].id]
+        );
+        const nextPlanningDay = new Date(`${todayDate}T00:00:00.000Z`);
+        nextPlanningDay.setUTCDate(nextPlanningDay.getUTCDate() + 1);
+        const planningEnd = nextPlanningDay.toISOString().slice(0, 10);
+        const classicTechnicianPlanning = await technicianAgent.get(
+            `/api/interventions/planning?start=${todayDate}&end=${planningEnd}`
+        ).expect(200);
+        const classicPlanningIds = classicTechnicianPlanning.body.items.map((item) => Number(item.id));
+        assert.ok(classicPlanningIds.includes(Number(ownPlanningReport.body.id)));
+        assert.ok(!classicPlanningIds.includes(Number(otherPlanningReport.body.id)));
+        const aiTechnicianPlanning = await runAiTool("get_upcoming_interventions", {}, technicianContext);
+        const aiPlanningIds = aiTechnicianPlanning.interventions.map((item) => Number(item.id));
+        assert.ok(aiPlanningIds.includes(Number(ownPlanningReport.body.id)));
+        assert.ok(!aiPlanningIds.includes(Number(otherPlanningReport.body.id)));
+        assert.deepEqual(aiPlanningIds, classicPlanningIds.filter((id) => aiPlanningIds.includes(id)));
+        const classicTechnicianStats = await technicianAgent.get("/api/interventions/stats").expect(200);
+        const aiTechnicianStats = await runAiTool("get_intervention_statistics", {}, technicianContext);
+        const ownMonthlyCount = await pool.query(
+            `SELECT COUNT(*)::INTEGER AS count FROM interventions
+             WHERE entreprise_id=$1 AND technicien_id=$2
+               AND date_intervention>=date_trunc('month',CURRENT_DATE)`,
+            [firstCompany.rows[0].id, technician.rows[0].id]
+        );
+        assert.equal(aiTechnicianStats.statistiques.total, ownMonthlyCount.rows[0].count);
+        assert.equal(classicTechnicianStats.body.reports, Number(
+            (await pool.query(
+                "SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1 AND technicien_id=$2",
+                [firstCompany.rows[0].id, technician.rows[0].id]
+            )).rows[0].count
+        ));
+        assert.ok(Number(classicTechnicianStats.body.reports) < Number(
+            (await pool.query("SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1", [firstCompany.rows[0].id])).rows[0].count
+        ));
+        const adminPlanningIds = (await agent.get(
+            `/api/interventions/planning?start=${todayDate}&end=${planningEnd}`
+        ).expect(200)).body.items.map((item) => Number(item.id));
+        assert.ok(adminPlanningIds.includes(Number(ownPlanningReport.body.id)));
+        assert.ok(adminPlanningIds.includes(Number(otherPlanningReport.body.id)));
+        const adminStatsAfterTechFixtures = await agent.get("/api/interventions/stats").expect(200);
+        assert.ok(Number(adminStatsAfterTechFixtures.body.reports) >= 2);
+
+        const foreignTenantClient = await pool.query(
+            "INSERT INTO clients(entreprise_id,nom) VALUES($1,'Client tenant B pour isolation IA') RETURNING id",
+            [secondCompany.rows[0].id]
+        );
+        const foreignTenantReport = await setupAgent.post("/api/interventions").send({
+            client_id: foreignTenantClient.rows[0].id,
+            titre: "Rapport tenant B invisible depuis tenant A",
+            creation_type: "PLANIFIEE", statut: "PLANIFIEE",
+            date_intervention: todayDate, donnees_rapport: {},
+        }).expect(201);
+        const crossTenantAiRead = await runAiTool("get_intervention", {
+            id: Number(foreignTenantReport.body.id),
+        }, aiContext);
+        assert.match(crossTenantAiRead.error, /introuvable ou inaccessible/);
+
         const clientUser = await pool.query(
             `INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version)
              VALUES($1,'Compte client IA','ai-client@example.test',$2,'CLIENT','2026-07-17') RETURNING id`,
