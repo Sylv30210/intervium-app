@@ -695,7 +695,7 @@ jobs:
             assert.equal(providerCalls, 23, "Each tool journey must reach the fake provider for tool call and final response.");
             assert.equal(toolResponses, 11, "Every business/security scenario must return a tool response.");
           
-            report.adapter.details += " Compteurs finaux: 9 appels HTTP au service IA, 17 réponses du faux fournisseur et 8 retours d'outils capturés.";
+            report.adapter.details += " Compteurs finaux: 12 appels HTTP au service IA, 23 réponses du faux fournisseur et 11 retours d'outils capturés.";
             report.overall = report.scenarios.every((entry) => entry.status === "VALIDÉ")
               && report.securityChecks.every((entry) => entry.status === "VALIDÉ")
               ? "VALIDÉ"
