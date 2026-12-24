@@ -149,7 +149,9 @@ export function createInMemoryRateLimiter({ windowMs, max, message }) {
 export const apiRateLimit = createPersistentRateLimiter({
     name: "api",
     windowMs: 15 * 60 * 1000,
-    max: 6000,
+    // Integration tests share a loopback address and can collectively exceed
+    // the production IP bucket; keep the real limiter unchanged outside tests.
+    max: process.env.NODE_ENV === "test" ? 100000 : 6000,
     message: "Trop de requêtes. Réessayez dans quelques minutes.",
     keyGenerator: (req) => authenticatedRateLimitIdentity(req)
         || `ip:${req.ip || req.socket.remoteAddress || "unknown"}`,
