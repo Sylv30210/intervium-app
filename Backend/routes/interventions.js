@@ -188,10 +188,10 @@ router.get("/", async (req, res) => {
 
     if (req.user.role === "CLIENT") {
         values.push(req.user.id);
-        roleFilter = `AND c.utilisateur_id = ${values.length}`;
+        roleFilter = `AND c.utilisateur_id = $${values.length}`;
     } else if (req.user.role === "TECHNICIEN" && (await getTechnicianPermissions(req.user)).view_all_reports === false) {
         values.push(req.user.id);
-        roleFilter = `AND i.technicien_id = ${values.length}`;
+        roleFilter = `AND i.technicien_id = $${values.length}`;
     }
 
     try {
@@ -537,7 +537,7 @@ router.get("/:id", async (req, res) => {
     if (req.user.role === "CLIENT") values.push(req.user.id);
     if (req.user.role === "TECHNICIEN" && (await getTechnicianPermissions(req.user)).view_all_reports === false) {
         values.push(req.user.id);
-        clientFilter += ` AND i.technicien_id = ${values.length}`;
+        clientFilter += ` AND i.technicien_id = $${values.length}`;
     }
     try {
         const result = await pool.query(
@@ -581,7 +581,7 @@ router.get("/:id/neighbors", async (req, res) => {
         roleFilter = "AND c.utilisateur_id = $3";
     } else if (req.user.role === "TECHNICIEN" && (await getTechnicianPermissions(req.user)).view_all_reports === false) {
         values.push(req.user.id);
-        roleFilter = `AND i.technicien_id = ${values.length}`;
+        roleFilter = `AND i.technicien_id = $${values.length}`;
     }
     try {
         const currentResult = await pool.query(
@@ -603,7 +603,7 @@ router.get("/:id/neighbors", async (req, res) => {
             neighborRoleFilter = "AND c.utilisateur_id = $3";
         } else if (req.user.role === "TECHNICIEN" && (await getTechnicianPermissions(req.user)).view_all_reports === false) {
             neighborValues.push(req.user.id);
-            neighborRoleFilter = `AND i.technicien_id = ${neighborValues.length}`;
+            neighborRoleFilter = `AND i.technicien_id = $${neighborValues.length}`;
         }
         const neighborResult = await pool.query(
             `WITH ranked AS (
@@ -1003,7 +1003,7 @@ router.put("/:id", async (req, res) => {
         let ownershipClause = "";
         if (req.user.role === "TECHNICIEN" && permissions.edit_all_reports !== true) {
             values.push(req.user.id);
-            ownershipClause = `AND technicien_id = ${values.length}`;
+            ownershipClause = `AND technicien_id = $${values.length}`;
         }
         let versionClause = "";
         if (expectedVersion !== null) {
