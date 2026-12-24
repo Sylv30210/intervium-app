@@ -332,11 +332,11 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(historyPageOne.interventions.length, 1);
         assert.equal(historyPageTwo.interventions.length, 1);
         assert.equal(historyPageTwo.pagination.total, historyPageOne.pagination.total, "The total must remain stable across pages.");
-        assert.equal(Number(historyPageOne.interventions[0].id), Number(noEquipmentReport.result.id), "The most recent intervention must appear first.");
-        assert.equal(Number(historyPageTwo.interventions[0].id), Number(reportAction.result.id));
+        assert.equal(Number(historyPageOne.interventions[0].id), Number(noEquipmentReportId), "The most recent intervention must appear first.");
+        assert.equal(Number(historyPageTwo.interventions[0].id), Number(reportActionResult.id));
         const historyRows = [...historyPageOne.interventions, ...historyPageTwo.interventions];
-        assert.ok(historyRows.some((entry) => Number(entry.id) === Number(noEquipmentReport.result.id) && entry.equipement_type === null));
-        assert.ok(historyRows.some((entry) => Number(entry.id) === Number(reportAction.result.id)));
+        assert.ok(historyRows.some((entry) => Number(entry.id) === Number(noEquipmentReportId) && entry.equipement_type === null));
+        assert.ok(historyRows.some((entry) => Number(entry.id) === Number(reportActionResult.id)));
         const foreignHistoryClient = await pool.query(
             "INSERT INTO clients(entreprise_id,nom) VALUES($1,'Client externe IA') RETURNING id",
             [secondCompany.rows[0].id],
@@ -400,10 +400,10 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(commercialDelete.confirmation_required, true);
         assert.equal((await confirmAiAction(commercialDelete.action_id, aiContext)).status, 200);
 
-        const interventionDetails = await runAiTool("get_intervention", { id: Number(reportAction.result.id) }, aiContext);
-        assert.equal(Number(interventionDetails.intervention.id), Number(reportAction.result.id));
+        const interventionDetails = await runAiTool("get_intervention", { id: Number(reportActionResult.id) }, aiContext);
+        assert.equal(Number(interventionDetails.intervention.id), Number(reportActionResult.id));
         const interventionSearch = await runAiTool("search_interventions", { query: "Rapport IA integration" }, aiContext);
-        assert.ok(interventionSearch.interventions.some((entry) => Number(entry.id) === Number(reportAction.result.id)));
+        assert.ok(interventionSearch.interventions.some((entry) => Number(entry.id) === Number(reportActionResult.id)));
         const clientDetails = await runAiTool("get_client", { id: automaticClientId }, aiContext);
         assert.equal(Number(clientDetails.client.id), automaticClientId);
         assert.equal(clientDetails.client.email, "client@example.test");
@@ -462,22 +462,22 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         const systemStatus = await runAiTool("get_system_status", {}, aiContext);
         assert.ok(Number.isFinite(systemStatus.database_bytes));
         const pendingReportUpdate = await runAiTool("update_report", {
-            id: Number(reportAction.result.id), compte_rendu: "Modification soumise à confirmation.",
+            id: Number(reportActionResult.id), compte_rendu: "Modification soumise à confirmation.",
         }, { ...aiContext, toolCallId: "integration-ai-report-update" });
         assert.equal(pendingReportUpdate.confirmation_required, true);
         const confirmedReportUpdate = await confirmAiAction(pendingReportUpdate.action_id, aiContext);
         assert.equal(confirmedReportUpdate.status, 200);
         assert.equal(confirmedReportUpdate.action.status, "EXECUTED");
 
-        const pdfExportAction = await runAiTool("export_report_pdf", { id: Number(reportAction.result.id) }, {
+        const pdfExportAction = await runAiTool("export_report_pdf", { id: Number(reportActionResult.id) }, {
             ...aiContext, toolCallId: "integration-ai-export-pdf",
         });
         assert.equal(pdfExportAction.action_completed, true);
-        assert.equal(pdfExportAction.result.download_path, `/api/interventions/${Number(reportAction.result.id)}/pdf`);
+        assert.equal(pdfExportAction.result.download_path, `/api/interventions/${Number(reportActionResult.id)}/pdf`);
 
-        await pool.query("UPDATE interventions SET report_locked_at=NOW() WHERE id=$1", [Number(reportAction.result.id)]);
+        await pool.query("UPDATE interventions SET report_locked_at=NOW() WHERE id=$1", [Number(reportActionResult.id)]);
         const lockedReportUpdate = await runAiTool("update_report", {
-            id: Number(reportAction.result.id), compte_rendu: "Cette modification ne doit pas passer.",
+            id: Number(reportActionResult.id), compte_rendu: "Cette modification ne doit pas passer.",
         }, { ...aiContext, toolCallId: "integration-ai-locked-report-update" });
         assert.equal(lockedReportUpdate.confirmation_required, true);
         const lockedUpdateResult = await confirmAiAction(lockedReportUpdate.action_id, aiContext);
@@ -486,13 +486,13 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(failedLockedAction.rows[0].status, "FAILED");
 
         const emailPendingAction = await runAiTool("send_report", {
-            id: reportAction.result.id, recipients: ["client@example.test"],
+            id: reportActionResult.id, recipients: ["client@example.test"],
         }, { ...aiContext, toolCallId: "integration-ai-email-confirmation" });
         assert.equal(emailPendingAction.confirmation_required, true);
         assert.match(emailPendingAction.target, /client@example.test/);
         await agent.post(`/api/ai/actions/${emailPendingAction.action_id}/reject`).send({}).expect(200);
         const rejectedReplay = await runAiTool("send_report", {
-            id: reportAction.result.id, recipients: ["client@example.test"],
+            id: reportActionResult.id, recipients: ["client@example.test"],
         }, { ...aiContext, toolCallId: "integration-ai-email-confirmation" });
         assert.equal(rejectedReplay.confirmation_required, undefined);
         assert.match(rejectedReplay.error, /déjà été refusée/);
