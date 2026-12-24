@@ -178,6 +178,7 @@ async function main() {
     const row = await pool.query("SELECT compte_rendu,report_version FROM interventions WHERE id=$1 AND entreprise_id=$2", [targetId, companyId]);
     assert.equal(row.rows[0].compte_rendu, "AIU_UPDATED_AFTER_CONFIRMATION");
     updatedVersion = Number(row.rows[0].report_version);
+    process.env.INTERVIUM_UPDATE_VERSION = String(updatedVersion);
     assert.equal(updatedVersion, initialVersion + 1);
     const action = await pool.query("SELECT status FROM ai_actions WHERE id=$1", [updateActionId]);
     assert.equal(action.rows[0].status, "EXECUTED");
@@ -246,7 +247,8 @@ async function main() {
 
   await security("Technicien : permissions retirées entre préparation et confirmation", async () => {
     await pool.query("UPDATE utilisateurs SET permissions=$1::jsonb WHERE id=$2", [JSON.stringify({ edit_own_reports: true, edit_all_reports: false }), tech.rows[0].id]);
-    const actionId = await prepare(techAgent, "SECURITY_TECH_UPDATE_REVOKED");
+    process.env.INTERVIUM_UPDATE_TECH_OWN_VERSION = String((await pool.query("SELECT report_version FROM interventions WHERE id=$1", [techOwnId])).rows[0].report_version);
+  const actionId = await prepare(techAgent, "SECURITY_TECH_UPDATE_REVOKED");
     await pool.query("UPDATE utilisateurs SET permissions=$1::jsonb WHERE id=$2", [JSON.stringify({ edit_own_reports: false, edit_all_reports: false }), tech.rows[0].id]);
     const before = await pool.query("SELECT compte_rendu,report_version FROM interventions WHERE id=$1", [techOwnId]);
     const confirm = await techAgent.post("/api/ai/actions/" + actionId + "/confirm").send({});
@@ -277,6 +279,8 @@ async function main() {
     await configureAi(foreignAgent);
     const foreignClient = await createClient(foreignAgent, "Foreign Update Client");
     const foreignReportId = await createReport(foreignAgent, foreignClient, "AIU_FOREIGN_REPORT");
+    process.env.INTERVIUM_UPDATE_FOREIGN_ID = String(foreignReportId);
+    process.env.INTERVIUM_UPDATE_FOREIGN_VERSION = String((await pool.query("SELECT report_version FROM interventions WHERE id=$1", [foreignReportId])).rows[0].report_version);
     const denied = await ask(admin, "SECURITY_FOREIGN_UPDATE");
     assert.equal(denied?.confirmation_required, true);
     const actionId = denied.action_id;
@@ -302,6 +306,7 @@ async function main() {
   });
 
   await security("Confirmation expirée", async () => {
+    process.env.INTERVIUM_UPDATE_VERSION = String(updatedVersion);
     const actionId = await prepare(admin, "SECURITY_UPDATE_EXPIRED");
     await pool.query("UPDATE ai_actions SET created_at=NOW()-INTERVAL '16 minutes' WHERE id=$1", [actionId]);
     const before = await pool.query("SELECT compte_rendu,report_version FROM interventions WHERE id=$1", [targetId]);
