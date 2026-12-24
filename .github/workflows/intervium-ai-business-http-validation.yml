@@ -54,13 +54,13 @@ jobs:
       AI_DAILY_USER_LIMIT: "100"
       AI_DAILY_COMPANY_LIMIT: "1000"
 
-      INTERVIUM_REFERENCE_SHA: c9443148e50c7d9fc8400fee037a48a60d2d2b86
+      INTERVIUM_REFERENCE_SHA: 2b53ed0f5bd716639860e5a6c2ad5f7cf25a6858
 
     steps:
       - name: Checkout exact reference commit
         uses: actions/checkout@v4
         with:
-          ref: c9443148e50c7d9fc8400fee037a48a60d2d2b86
+          ref: 2b53ed0f5bd716639860e5a6c2ad5f7cf25a6858
           fetch-depth: 1
           persist-credentials: false
 
@@ -216,7 +216,7 @@ jobs:
               Array.isArray(entry?.parts) ? entry.parts.map((part) => part?.text).filter((value) => typeof value === "string") : []
             );
             return texts.findLast((value) =>
-              /SCENARIO_[1-5]_|SECURITY_(CROSS_TENANT|TECHNICIAN_)/.test(value)
+              /SCENARIO_[1-5]_|SECURITY_(CROSS_TENANT|TECHNICIAN_|CLIENT_)/.test(value)
             ) || texts.at(-1) || "";
           }
           
@@ -228,7 +228,7 @@ jobs:
               },
               SCENARIO_2_CLIENT_FICHE: {
                 name: "get_client",
-                args: { id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), include_contact_details: true },
+                args: { id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), limit: 50, offset: 0 },
               },
               SCENARIO_3_SEARCH_INTERVENTIONS: {
                 name: "search_interventions",
@@ -239,8 +239,12 @@ jobs:
                 args: { id: Number(process.env.INTERVIUM_FIXTURE_REPORT_ID) },
               },
               SCENARIO_5_CLIENT_HISTORY: {
-                name: "global_search",
-                args: { query: "Client IA Validation Alpha" },
+                name: "get_client_history",
+                args: { id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), limit: 2, offset: 0 },
+              },
+              SCENARIO_5_CLIENT_HISTORY_PAGE_2: {
+                name: "get_client_history",
+                args: { id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), limit: 2, offset: 2 },
               },
               SECURITY_CROSS_TENANT_CLIENT: {
                 name: "get_client",
@@ -253,6 +257,14 @@ jobs:
               SECURITY_TECHNICIAN_OTHER: {
                 name: "get_intervention",
                 args: { id: Number(process.env.INTERVIUM_TECH_OTHER_REPORT_ID) },
+              },
+              SECURITY_CLIENT_OWN_HISTORY: {
+                name: "get_client_history",
+                args: { id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), limit: 50, offset: 0 },
+              },
+              SECURITY_CLIENT_FOREIGN_HISTORY: {
+                name: "get_client_history",
+                args: { id: Number(process.env.INTERVIUM_FIXTURE_OTHER_CLIENT_ID), limit: 50, offset: 0 },
               },
             };
             return Object.entries(calls).find(([key]) => marker.includes(key))?.[1] || null;
@@ -424,7 +436,7 @@ jobs:
           
           async function main() {
             save();
-            assert.equal(sha, "c9443148e50c7d9fc8400fee037a48a60d2d2b86", "Unexpected pinned reference SHA.");
+            assert.equal(sha, "2b53ed0f5bd716639860e5a6c2ad5f7cf25a6858", "Unexpected pinned reference SHA.");
             const db = await pool.query("SELECT current_database() AS database_name");
             assert.equal(db.rows[0].database_name, "intervium_validation");
           
@@ -521,7 +533,30 @@ jobs:
             );
             process.env.INTERVIUM_FOREIGN_CLIENT_ID = String(foreignClient.rows[0].id);
             process.env.INTERVIUM_FIXTURE_REPORT_ID = String(reportA.id);
-          
+            process.env.INTERVIUM_FIXTURE_OTHER_CLIENT_ID = String(otherClientId);
+
+            const contactResponse = await admin.post("/api/clients/" + clientId + "/contacts").send({
+              nom: "Contact IA Validation",
+              fonction: "Responsable technique",
+              email: "contact-validation@example.test",
+              telephone: "0601020304",
+              destinataire_rapport: true,
+            });
+            assert.equal(contactResponse.status, 201, JSON.stringify(contactResponse.body));
+            const adminUser = await pool.query("SELECT id FROM utilisateurs WHERE entreprise_id=$1 AND email='ai-business-admin@example.test'", [companyId]);
+            assert.equal(adminUser.rowCount, 1);
+            await pool.query(
+              "INSERT INTO documents_commerciaux(entreprise_id,client_id,createur_id,type,numero,total_ttc) VALUES($1,$2,$3,'DEVIS','AIH-DEVIS-001',120)",
+              [companyId, clientId, adminUser.rows[0].id]
+            );
+            const clientPassword = "Workflow-Test-Client-Password-42!";
+            const clientHash = await bcrypt.hash(clientPassword, 4);
+            const clientUser = await pool.query(
+              "INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version) VALUES($1,'AI Validation Client User','ai-validation-client@example.test',$2,'CLIENT','2026-07-17') RETURNING id",
+              [companyId, clientHash]
+            );
+            await pool.query("UPDATE clients SET utilisateur_id=$1 WHERE id=$2 AND entreprise_id=$3", [clientUser.rows[0].id, clientId, companyId]);
+
             const fiche = await admin.get("/api/clients/" + clientId);
             assert.equal(fiche.status, 200, JSON.stringify(fiche.body));
             assert.equal(fiche.body.interventions.length, 3);
@@ -540,13 +575,18 @@ jobs:
             await runScenario(1, async () => {
               const output = await ask(admin, "SCENARIO_2_CLIENT_FICHE");
               assert.equal(Number(output?.client?.id), clientId, JSON.stringify(output));
-              for (const key of ["equipements", "interventions", "contacts"]) {
+              for (const key of ["equipements", "interventions", "contacts", "devis"]) {
                 assert.ok(Array.isArray(output[key]), "get_client ne renvoie pas le tableau métier " + key + ".");
               }
+              assert.equal(output.client.email, "ai-client-alpha@example.test");
               assert.equal(output.equipements.length, fiche.body.equipements.length);
               assert.equal(output.interventions.length, fiche.body.interventions.length);
               assert.equal(output.contacts.length, fiche.body.contacts.length);
-              return "La fiche client IA correspond à la fiche métier HTTP.";
+              assert.ok(output.contacts.some((entry) => entry.nom === "Contact IA Validation"));
+              assert.equal(output.devis.length, fiche.body.devis.length);
+              assert.equal(output.devis.length, 1, "Un devis doit être visible à l'administrateur autorisé.");
+              assert.equal(output.pagination.interventions_total, 3);
+              return "Identité, coordonnées, équipements, interventions, contacts et devis correspondent à la fiche métier HTTP.";
             });
           
             await runScenario(2, async () => {
@@ -565,14 +605,22 @@ jobs:
             });
           
             await runScenario(4, async () => {
-              const output = await ask(admin, "SCENARIO_5_CLIENT_HISTORY");
-              const actualIds = (output?.items || [])
-                .filter((entry) => entry.type === "intervention")
+              const firstPage = await ask(admin, "SCENARIO_5_CLIENT_HISTORY");
+              const secondPage = await ask(admin, "SCENARIO_5_CLIENT_HISTORY_PAGE_2");
+              assert.equal(Number(firstPage?.client_id), clientId, JSON.stringify(firstPage));
+              assert.equal(firstPage?.pagination?.total, 3, JSON.stringify(firstPage));
+              assert.equal(firstPage?.pagination?.limit, 2);
+              assert.equal(firstPage?.pagination?.offset, 0);
+              assert.equal(firstPage?.interventions?.length, 2);
+              assert.equal(secondPage?.pagination?.offset, 2);
+              assert.equal(secondPage?.interventions?.length, 1);
+              const actualIds = [...firstPage.interventions, ...secondPage.interventions]
                 .map((entry) => Number(entry.id))
                 .sort((a, b) => a - b);
               const expectedIds = [reportA.id, reportB.id, reportNoEquipment.id].map(Number).sort((a, b) => a - b);
               assert.deepEqual(actualIds, expectedIds, "L'historique client doit contenir toutes les interventions, avec ou sans équipement.");
-              return "Les trois interventions du client sont présentes, indépendamment de leur équipement.";
+              assert.ok([...firstPage.interventions, ...secondPage.interventions].some((entry) => Number(entry.id) === Number(reportNoEquipment.id) && entry.equipement_type === null));
+              return "Les trois interventions sont présentes avec ou sans équipement; pagination offset/limit vérifiée.";
             });
           
             await runSecurity("Isolation inter-entreprises sur get_client", async () => {
@@ -621,13 +669,31 @@ jobs:
               return "Le technicien ne peut pas consulter l'intervention attribuée à un autre technicien.";
             });
           
+            const clientAgent = request.agent(app);
+            await login(clientAgent, "ai-validation-client@example.test", clientPassword);
+            await clientAgent.put("/api/ai/settings").send({
+              mode: "allow_all",
+              category_permissions: {
+                clients: true, equipements: true, interventions: true, modeles: true,
+                documents: true, equipe: true, parametres: true,
+              },
+            }).expect(200);
+            await runSecurity("Permissions CLIENT — rattachement strict au client associé", async () => {
+              const own = await ask(clientAgent, "SECURITY_CLIENT_OWN_HISTORY");
+              assert.equal(Number(own?.client_id), clientId, JSON.stringify(own));
+              assert.equal(own?.pagination?.total, 3);
+              const foreign = await ask(clientAgent, "SECURITY_CLIENT_FOREIGN_HISTORY");
+              assert.match(foreign?.error || "", /introuvable ou inaccessible/);
+              return "Le compte CLIENT consulte l'historique de son client associé et ne peut pas consulter celui d'un autre client.";
+            });
+
             const events = adapterEvents();
             const wrapperCalls = events.filter((event) => event.event === "route-service-wrapper-called").length;
             const providerCalls = events.filter((event) => event.event === "fake-provider-called").length;
             const toolResponses = events.filter((event) => event.event === "tool-response").length;
-            assert.equal(wrapperCalls, 9, "One preflight plus five business scenarios and three security checks expected.");
-            assert.equal(providerCalls, 17, "Each tool journey must reach the fake provider for tool call and final response.");
-            assert.equal(toolResponses, 8, "Every business/security scenario must return a tool response.");
+            assert.equal(wrapperCalls, 12, "One preflight plus five business scenarios (including an extra page) and four security checks expected.");
+            assert.equal(providerCalls, 23, "Each tool journey must reach the fake provider for tool call and final response.");
+            assert.equal(toolResponses, 11, "Every business/security scenario must return a tool response.");
           
             report.adapter.details += " Compteurs finaux: 9 appels HTTP au service IA, 17 réponses du faux fournisseur et 8 retours d'outils capturés.";
             report.overall = report.scenarios.every((entry) => entry.status === "VALIDÉ")
@@ -696,7 +762,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/intervium-ai-business-http-validation-artifacts"
           {
-            echo "reference_sha=c9443148e50c7d9fc8400fee037a48a60d2d2b86"
+            echo "reference_sha=2b53ed0f5bd716639860e5a6c2ad5f7cf25a6858"
             echo "workflow_commit_sha=$GITHUB_SHA"
             echo "trigger_ref=$GITHUB_REF"
             echo "node=$(node --version 2>/dev/null || echo unavailable)"
