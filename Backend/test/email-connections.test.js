@@ -16,9 +16,9 @@ process.env.DB_PASSWORD ||= "test";
 process.env.DB_NAME ||= "test";
 
 const { encryptCredential, decryptCredential } = await import("../services/email-crypto.js");
-const { publicConnection, safeEmailError, ownedConnection, saveSmtpConnection } = await import("../services/email-connections.js");
-const { googleAuthorizationUrl, verifyGoogleState } = await import("../services/google.js");
-const { microsoftAuthorizationUrl, microsoftAccessToken, verifyMicrosoftState } = await import("../services/microsoft.js");
+const { publicConnection, safeEmailError, ownedConnection, saveSmtpConnection, testSmtpConnection } = await import("../services/email-connections.js");
+const { googleAuthorizationUrl, verifyGoogleState, googleConfigurationStatus } = await import("../services/google.js");
+const { microsoftAuthorizationUrl, microsoftAccessToken, verifyMicrosoftState, microsoftConfigurationStatus } = await import("../services/microsoft.js");
 const { default: pool } = await import("../config/database.js");
 
 test("AES-256-GCM chiffre avec un nonce, un tag et une version", () => {
@@ -103,4 +103,19 @@ test("la lecture d’une connexion est bornée à l’utilisateur et à l’entr
     assert.equal(await ownedConnection({ id: 41, entreprise_id: 77 }, 5), null);
     assert.deepEqual(call[1], [5, 41, 77]);
     assert.match(call[0], /utilisateur_id=\$2 AND entreprise_id=\$3/);
+});
+
+test("le staging interdit les flux OAuth Google/Microsoft et les connexions SMTP", async () => {
+    const previous = process.env.APP_ENV;
+    process.env.APP_ENV = "staging";
+    try {
+        assert.equal(googleConfigurationStatus().enabled, false);
+        assert.equal(microsoftConfigurationStatus().enabled, false);
+        assert.throws(() => googleAuthorizationUrl({ id: 1, entreprise_id: 2 }), /GOOGLE_NOT_CONFIGURED/);
+        assert.throws(() => microsoftAuthorizationUrl({ id: 1, entreprise_id: 2 }), /MICROSOFT_NOT_CONFIGURED/);
+        await assert.rejects(saveSmtpConnection({ id: 1, entreprise_id: 2 }, {}), /STAGING_SMTP_DISABLED/);
+        await assert.rejects(testSmtpConnection({ id: 1, entreprise_id: 2 }, 1), /STAGING_SMTP_DISABLED/);
+    } finally {
+        if (previous === undefined) delete process.env.APP_ENV; else process.env.APP_ENV = previous;
+    }
 });

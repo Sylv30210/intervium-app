@@ -24,6 +24,7 @@ export function createApiClient({ baseUrl = "/api", onUnauthorized } = {}) {
             const error = new Error(data?.error || `La requête a échoué (${response.status}).`);
             error.status = response.status;
             error.code = data?.code;
+            error.data = data;
             throw error;
         }
         return data;

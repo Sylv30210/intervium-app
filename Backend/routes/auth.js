@@ -1,3 +1,6 @@
+import { initializeStagingSafety } from "../config/staging-safety.js";
+
+initializeStagingSafety();
 import express from "express";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
@@ -273,6 +276,7 @@ router.post("/login", authRateLimit, authAccountRateLimit, async (req, res) => {
             if (!user.totp_active || !user.totp_secret_chiffre) {
                 return res.status(403).json({ error: "La double authentification doit être configurée pour ce compte." });
             }
+            if (!/^\d{6}$/.test(totpCode)) return res.status(401).json({ error: "Code d’authentification incorrect." });
             const verification = await verifyTotp({ secret: decryptSecret(user.totp_secret_chiffre), token: totpCode, epochTolerance: 30 });
             if (!verification.valid) return res.status(401).json({ error: "Code d'authentification incorrect." });
         }

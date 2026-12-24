@@ -4,6 +4,7 @@ import nodemailer from "nodemailer";
 import pool from "../config/database.js";
 import { SMTP_PROVIDERS } from "../config/smtp-providers.js";
 import { decryptCredential, encryptCredential } from "./email-crypto.js";
+import { isStagingEnvironment } from "../config/staging-safety.js";
 
 const MAX_EMAIL_LENGTH = 254;
 const EMAIL = /^[^\s@\r\n]+@[^\s@\r\n]+\.[^\s@\r\n]+$/;
@@ -56,6 +57,7 @@ export async function ownedConnection(user, id) {
 }
 
 export async function saveSmtpConnection(user, body, existingId = null) {
+    if (isStagingEnvironment()) throw new Error("STAGING_SMTP_DISABLED");
     const provider = SMTP_PROVIDERS[body.provider] ? body.provider : "custom";
     const email = String(body.email || "").trim().toLowerCase();
     const senderName = String(body.sender_name || "").trim().slice(0, 150) || null;
@@ -85,6 +87,7 @@ export async function saveSmtpConnection(user, body, existingId = null) {
 }
 
 export async function testSmtpConnection(user, id) {
+    if (isStagingEnvironment()) throw new Error("STAGING_SMTP_DISABLED");
     const connection = await ownedConnection(user, id);
     if (!connection || connection.type_connexion !== "SMTP") return null;
     try {

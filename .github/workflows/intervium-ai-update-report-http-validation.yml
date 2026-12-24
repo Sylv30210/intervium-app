@@ -1,0 +1,253 @@
+name: Intervium AI report update HTTP validation
+
+on:
+  push:
+    branches:
+      - feat/intervium-ai-actions
+
+permissions:
+  contents: read
+
+concurrency:
+  group: intervium-ai-report-update-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  http-validation:
+    name: Update report through real AI HTTP route
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: intervium
+          POSTGRES_PASSWORD: intervium_test_only
+          POSTGRES_DB: intervium_validation
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U intervium -d intervium_validation"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      APP_ENV: staging
+      STAGING_MODE: "true"
+      NODE_ENV: test
+      PORT: "5000"
+      STORAGE_DRIVER: local
+      EMAIL_SENDING_ENABLED: "false"
+      GMAIL_SENDING_ENABLED: "false"
+      DATABASE_URL: postgresql://intervium:intervium_test_only@127.0.0.1:5432/intervium_validation
+      MIGRATION_DATABASE_URL: postgresql://intervium:intervium_test_only@127.0.0.1:5432/intervium_validation
+      STAGING_DATABASE_ALLOWED_HOSTS: 127.0.0.1
+      STAGING_DATABASE_NAME: intervium_validation
+      STAGING_JWT_SECRET: "workflow-only-jwt-secret-not-for-any-other-environment-2026"
+      STAGING_TOTP_ENCRYPTION_KEY: "workflow-only-totp-key-not-for-any-other-environment-2026"
+      STAGING_EMAIL_CREDENTIALS_ENCRYPTION_KEY: "workflow-only-email-key-not-for-any-other-environment-2026"
+      AI_DAILY_USER_LIMIT: "100"
+      AI_DAILY_COMPANY_LIMIT: "1000"
+      INTERVIUM_REFERENCE_SHA: 7d60ee6f9ab326d6e5cdd8567de69ebf496e8d78
+
+    steps:
+      - name: Checkout exact tested application commit
+        uses: actions/checkout@v4
+        with:
+          ref: 7d60ee6f9ab326d6e5cdd8567de69ebf496e8d78
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            Backend/package-lock.json
+
+      - name: Verify branch, exact source and isolated services
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          echo "Expected source: ${INTERVIUM_REFERENCE_SHA}"
+          echo "Checked-out source: ${ACTUAL_SHA}"
+          test "${ACTUAL_SHA}" = "${INTERVIUM_REFERENCE_SHA}"
+          test "${GITHUB_REF}" = "refs/heads/feat/intervium-ai-actions"
+          node --version
+          npm --version
+          node --input-type=module <<'NODE'
+          const expected = { host: "127.0.0.1", port: "5432", database: "intervium_validation" };
+          for (const key of ["DATABASE_URL", "MIGRATION_DATABASE_URL"]) {
+            const url = new URL(process.env[key]);
+            const actual = { host: url.hostname, port: url.port || "5432", database: decodeURIComponent(url.pathname.slice(1)) };
+            if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(key + " is not isolated: " + JSON.stringify(actual));
+          }
+          if (process.env.DATABASE_URL !== process.env.MIGRATION_DATABASE_URL) throw new Error("Database URLs differ.");
+          if (process.env.GEMINI_API_KEY) throw new Error("Gemini key must be absent.");
+          if (process.env.NEON_DATABASE_URL || process.env.BACKUP_DATABASE_URL) throw new Error("External database URL present.");
+          console.log("Isolated PostgreSQL target verified; Gemini key and external database URLs absent.");
+          NODE
+
+      - name: Install locked dependencies
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npm ci --prefix Backend
+
+      - name: Prepare temporary ESM fake-provider adapter
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP_DIR="$GITHUB_WORKSPACE/Backend/.tmp-ai-update-report-validation"
+          ARTIFACT_DIR="$RUNNER_TEMP/intervium-ai-update-report-artifacts"
+          mkdir -p "$TMP_DIR" "$ARTIFACT_DIR"
+          echo "$TMP_DIR" > "$RUNNER_TEMP/intervium-ai-update-tmp-dir"
+          export INTERVIUM_AI_ROUTE="$GITHUB_WORKSPACE/Backend/routes/ai.js"
+          export INTERVIUM_AI_ADAPTER="$TMP_DIR/ai-service-adapter.mjs"
+          export INTERVIUM_REAL_AI_SERVICE="$GITHUB_WORKSPACE/Backend/services/ai.js"
+          export INTERVIUM_LOADER_REPORT="$ARTIFACT_DIR/esm-loader-diagnostic.jsonl"
+          export INTERVIUM_ADAPTER_REPORT="$ARTIFACT_DIR/fake-provider-diagnostic.jsonl"
+          export INTERVIUM_RESULTS_FILE="$ARTIFACT_DIR/scenario-results.json"
+          export INTERVIUM_TEST_LOG="$ARTIFACT_DIR/http-scenarios.log"
+          export INTERVIUM_REFERENCE_SHA="$(git rev-parse HEAD)"
+          : > "$INTERVIUM_LOADER_REPORT"
+          : > "$INTERVIUM_ADAPTER_REPORT"
+          : > "$INTERVIUM_TEST_LOG"
+
+          cat > "$TMP_DIR/loader.mjs" <<'LOADER'
+          import { appendFileSync } from "node:fs";
+          import { pathToFileURL } from "node:url";
+          const routeUrl = pathToFileURL(process.env.INTERVIUM_AI_ROUTE).href;
+          const adapterUrl = pathToFileURL(process.env.INTERVIUM_AI_ADAPTER).href;
+          export async function resolve(specifier, context, nextResolve) {
+            if (specifier === "../services/ai.js" && context.parentURL === routeUrl) {
+              appendFileSync(process.env.INTERVIUM_LOADER_REPORT, JSON.stringify({
+                event: "intercept", specifier, parentURL: context.parentURL, mappedURL: adapterUrl,
+              }) + "\n");
+              return { url: adapterUrl, shortCircuit: true };
+            }
+            return nextResolve(specifier, context);
+          }
+          LOADER
+
+          cat > "$INTERVIUM_AI_ADAPTER" <<'ADAPTER'
+          import { appendFileSync } from "node:fs";
+          import { pathToFileURL } from "node:url";
+          const realUrl = pathToFileURL(process.env.INTERVIUM_REAL_AI_SERVICE).href;
+          const real = await import(realUrl + "?intervium-update-report-validation=1");
+          if (typeof real.generateAiReply !== "function" || typeof real.aiModelName !== "function" || typeof real.AiServiceError !== "function") {
+            throw new Error("Real AI service exports were not preserved.");
+          }
+          function record(event, extra = {}) {
+            appendFileSync(process.env.INTERVIUM_ADAPTER_REPORT, JSON.stringify({ event, timestamp: new Date().toISOString(), ...extra }) + "\n");
+          }
+          record("adapter-loaded", { realServiceUrl: realUrl, preservedExports: ["AiServiceError", "aiModelName", "generateAiReply"] });
+          export const AiServiceError = real.AiServiceError;
+          export const aiModelName = real.aiModelName;
+          function markerFrom(contents) {
+            const texts = (contents || []).flatMap(x => Array.isArray(x?.parts) ? x.parts.map(p => p?.text).filter(v => typeof v === "string") : []);
+            return texts.findLast(v => /SCENARIO_[1-8]_|SECURITY_/.test(v)) || texts.at(-1) || "";
+          }
+          function plannedCall(marker) {
+            const target = Number(process.env.INTERVIUM_UPDATE_TARGET_ID);
+            const version = Number(process.env.INTERVIUM_UPDATE_VERSION);
+            const calls = {
+              SCENARIO_1_UPDATE_REPORT: { name: "update_report", args: { id: target, compte_rendu: "AIU_UPDATED_AFTER_CONFIRMATION" } },
+              SCENARIO_2_UPDATE_REPORT_REJECT: { name: "update_report", args: { id: target, expected_version: Number(process.env.INTERVIUM_UPDATE_INITIAL_VERSION), titre: "AIU_REJECTED_CHANGE" } },
+              SCENARIO_3_UPDATE_REPORT_STALE_VERSION: { name: "update_report", args: { id: target, expected_version: Number(process.env.INTERVIUM_UPDATE_INITIAL_VERSION), compte_rendu: "AIU_STALE_WRITE_MUST_FAIL" } },
+              SCENARIO_4_UPDATE_REPORT_LOCKED: { name: "update_report", args: { id: Number(process.env.INTERVIUM_UPDATE_LOCKED_ID), expected_version: Number(process.env.INTERVIUM_UPDATE_LOCKED_VERSION), compte_rendu: "AIU_LOCKED_CHANGE" } },
+              SECURITY_TECH_UPDATE_OWN: { name: "update_report", args: { id: Number(process.env.INTERVIUM_UPDATE_TECH_OWN_ID), expected_version: Number(process.env.INTERVIUM_UPDATE_TECH_OWN_VERSION), compte_rendu: "AIU_TECH_OWN_UPDATED" } },
+              SECURITY_TECH_UPDATE_FORBIDDEN_FIELD: { name: "update_report", args: { id: Number(process.env.INTERVIUM_UPDATE_TECH_OWN_ID), expected_version: Number(process.env.INTERVIUM_UPDATE_TECH_OWN_VERSION), titre: "AIU_TECH_FORBIDDEN_TITLE" } },
+              SECURITY_TECH_UPDATE_OTHER: { name: "update_report", args: { id: Number(process.env.INTERVIUM_UPDATE_TECH_OTHER_ID), expected_version: 1, compte_rendu: "AIU_TECH_OTHER_MUST_FAIL" } },
+              SECURITY_TECH_UPDATE_REVOKED: { name: "update_report", args: { id: Number(process.env.INTERVIUM_UPDATE_TECH_OWN_ID), expected_version: Number(process.env.INTERVIUM_UPDATE_TECH_OWN_VERSION), compte_rendu: "AIU_REVOKED_PERMISSION_MUST_FAIL" } },
+              SECURITY_CLIENT_UPDATE: { name: "update_report", args: { id: target, expected_version: version, compte_rendu: "AIU_CLIENT_MUST_FAIL" } },
+              SECURITY_FOREIGN_UPDATE: { name: "update_report", args: { id: Number(process.env.INTERVIUM_UPDATE_FOREIGN_ID), expected_version: Number(process.env.INTERVIUM_UPDATE_FOREIGN_VERSION), compte_rendu: "AIU_FOREIGN_MUST_FAIL" } },
+              SECURITY_UPDATE_WRONG_OWNER: { name: "update_report", args: { id: target, expected_version: version, compte_rendu: "AIU_WRONG_OWNER_MUST_FAIL" } },
+              SECURITY_UPDATE_EXPIRED: { name: "update_report", args: { id: target, expected_version: version, compte_rendu: "AIU_EXPIRED_MUST_FAIL" } },
+            };
+            return Object.entries(calls).sort(([a],[b]) => b.length-a.length).find(([key]) => marker.includes(key))?.[1] || null;
+          }
+          export async function generateAiReply(args) {
+            record("route-service-wrapper-called", { messageLength: typeof args?.message === "string" ? args.message.length : null });
+            const clientOverride = { models: { async generateContent(payload) {
+              const contents = Array.isArray(payload?.contents) ? payload.contents : [];
+              const marker = markerFrom(contents);
+              record("fake-provider-called", { model: payload?.model || null, marker, hasFunctionResponse: contents.some(x => Array.isArray(x?.parts) && x.parts.some(p => p?.functionResponse)) });
+              const responses = contents.flatMap(x => Array.isArray(x?.parts) ? x.parts.filter(p => p?.functionResponse) : []);
+              if (responses.length) {
+                for (const part of responses) record("tool-response", { marker, toolName: part.functionResponse?.name || null, output: part.functionResponse?.response?.result ?? null });
+                return { text: "FAKE_GEMINI_TOOL_OK" };
+              }
+              if (marker.includes("SCENARIO_5_INCOMPLETE")) return { text: "Précise le numéro de l'intervention et le champ à modifier." };
+              if (marker.includes("SCENARIO_6_AMBIGUOUS")) return { text: "Plusieurs interventions correspondent. Laquelle veux-tu modifier ?" };
+              const call = plannedCall(marker);
+              if (call) {
+                const id = "validation-" + marker;
+                record("tool-call", { marker, toolName: call.name, args: call.args, id });
+                return { functionCalls: [{ name: call.name, args: call.args, id }] };
+              }
+              const last = contents.filter(x => x?.role === "user").at(-1);
+              const message = last?.parts?.find(p => typeof p?.text === "string")?.text || "";
+              return { text: "FAKE_GEMINI_OK:" + message };
+            } } };
+            return real.generateAiReply({ ...args, clientOverride });
+          }
+          ADAPTER
+
+          cat > "$ARTIFACT_DIR/environment.txt" <<EOF
+          reference_sha=$(git rev-parse HEAD)
+          workflow_commit_sha=$GITHUB_SHA
+          trigger_ref=$GITHUB_REF
+          node=$(node --version)
+          npm=$(npm --version)
+          database_host=127.0.0.1
+          database_name=intervium_validation
+          gemini_api_key_present=no
+          EOF
+
+      - name: Run migrations, static checks and HTTP validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARTIFACT_DIR="$RUNNER_TEMP/intervium-ai-update-report-artifacts"
+          TMP_DIR="$(cat "$RUNNER_TEMP/intervium-ai-update-tmp-dir")"
+          export INTERVIUM_SERVER_MODULE="$GITHUB_WORKSPACE/Backend/server.js"
+          export INTERVIUM_DATABASE_MODULE="$GITHUB_WORKSPACE/Backend/config/database.js"
+          export INTERVIUM_AI_ROUTE="$GITHUB_WORKSPACE/Backend/routes/ai.js"
+          export INTERVIUM_AI_ADAPTER="$TMP_DIR/ai-service-adapter.mjs"
+          export INTERVIUM_REAL_AI_SERVICE="$GITHUB_WORKSPACE/Backend/services/ai.js"
+          export INTERVIUM_LOADER_REPORT="$ARTIFACT_DIR/esm-loader-diagnostic.jsonl"
+          export INTERVIUM_ADAPTER_REPORT="$ARTIFACT_DIR/fake-provider-diagnostic.jsonl"
+          export INTERVIUM_RESULTS_FILE="$ARTIFACT_DIR/scenario-results.json"
+          export INTERVIUM_TEST_LOG="$ARTIFACT_DIR/http-scenarios.log"
+          export INTERVIUM_REFERENCE_SHA="$(git rev-parse HEAD)"
+          pg_isready -h 127.0.0.1 -p 5432 -U intervium -d intervium_validation
+          npm --prefix Backend run migrate > "$ARTIFACT_DIR/migrations.log" 2>&1
+          npm run check > "$ARTIFACT_DIR/check.log" 2>&1
+          npm run release:check > "$ARTIFACT_DIR/release-check.log" 2>&1
+          node --check Backend/scripts/ai-update-report-http-validation.mjs
+          set +e
+          node --experimental-loader "$TMP_DIR/loader.mjs" Backend/scripts/ai-update-report-http-validation.mjs 2>&1 | tee "$ARTIFACT_DIR/runner-console.log"
+          RUN_STATUS=${PIPESTATUS[0]}
+          set -e
+          echo "RUN_STATUS=$RUN_STATUS" > "$ARTIFACT_DIR/exit-status.txt"
+          exit "$RUN_STATUS"
+
+      - name: Cleanup temporary adapter
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/intervium-ai-update-tmp-dir" ]; then
+            rm -rf "$(cat "$RUNNER_TEMP/intervium-ai-update-tmp-dir")"
+          fi
+
+      - name: Upload HTTP and SQL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: intervium-ai-update-report-validation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/intervium-ai-update-report-artifacts/
+          if-no-files-found: warn
+          retention-days: 30

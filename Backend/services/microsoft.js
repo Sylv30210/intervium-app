@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import pool from "../config/database.js";
 import { decryptCredential, encryptCredential } from "./email-crypto.js";
+import { isStagingEnvironment } from "../config/staging-safety.js";
 
 const SCOPES = "openid profile email offline_access Mail.Send";
 const AUTHORITY = "https://login.microsoftonline.com/common/oauth2/v2.0";
@@ -9,6 +10,7 @@ function env(name) { return String(process.env[name] || "").trim(); }
 function redirectUri() { return env("MICROSOFT_REDIRECT_URI") || (env("APP_URL") ? `${env("APP_URL").replace(/\/$/, "")}/api/email-connections/microsoft/callback` : ""); }
 
 export function microsoftConfigurationStatus() {
+    if (isStagingEnvironment()) return { enabled: false, missing: ["OAUTH_DISABLED_IN_STAGING"] };
     const missing = ["MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET"].filter((name) => !env(name));
     if (!redirectUri()) missing.push("MICROSOFT_REDIRECT_URI ou APP_URL");
     return { enabled: missing.length === 0, missing };
@@ -40,6 +42,7 @@ function idTokenEmail(idToken) {
 }
 
 export async function connectMicrosoftAccount({ code, userId, entrepriseId }) {
+    if (isStagingEnvironment()) throw new Error("OAUTH_DISABLED_IN_STAGING");
     const tokens = await tokenRequest({ code, redirect_uri: redirectUri(), scope: SCOPES, grant_type: "authorization_code" });
     const email = idTokenEmail(tokens.id_token);
     if (!email || !tokens.refresh_token) throw new Error("MICROSOFT_ACCOUNT_INCOMPLETE");
@@ -57,6 +60,7 @@ export async function connectMicrosoftAccount({ code, userId, entrepriseId }) {
 }
 
 export async function microsoftAccessToken(connection) {
+    if (isStagingEnvironment()) throw new Error("OAUTH_DISABLED_IN_STAGING");
     if (connection.oauth_access_token_chiffre && connection.oauth_expire_at && new Date(connection.oauth_expire_at).getTime() > Date.now() + 60_000) return decryptCredential(connection.oauth_access_token_chiffre);
     const tokens = await tokenRequest({ refresh_token: decryptCredential(connection.oauth_refresh_token_chiffre), scope: SCOPES, grant_type: "refresh_token" });
     const refresh = tokens.refresh_token || decryptCredential(connection.oauth_refresh_token_chiffre);

@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { isStagingEnvironment } from "../config/staging-safety.js";
 import pool from "../config/database.js";
 import { sendGmailEmail } from "./google.js";
 import { microsoftAccessToken } from "./microsoft.js";
@@ -55,6 +56,7 @@ function microsoftPayload(message) {
 }
 
 export async function sendEmail({ user, connectionId, ...input }) {
+    if (isStagingEnvironment()) throw new Error("EMAIL_SENDING_DISABLED");
     const sendingEnabled = process.env.EMAIL_SENDING_ENABLED === undefined
         || process.env.EMAIL_SENDING_ENABLED.trim().toLowerCase() === "true";
     if (!sendingEnabled) throw new Error("EMAIL_SENDING_DISABLED");

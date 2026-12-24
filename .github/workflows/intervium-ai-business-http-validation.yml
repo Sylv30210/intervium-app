@@ -1,0 +1,914 @@
+name: Intervium AI business tools HTTP validation (temporary)
+
+on:
+  push:
+    branches:
+      - feat/intervium-ai-actions
+
+permissions:
+  contents: read
+
+concurrency:
+  group: intervium-ai-business-http-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  http-validation:
+    name: HTTP validation on pinned commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: intervium
+          POSTGRES_PASSWORD: intervium_test_only
+          POSTGRES_DB: intervium_validation
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U intervium -d intervium_validation"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      APP_ENV: staging
+      STAGING_MODE: "true"
+      NODE_ENV: test
+      PORT: "5000"
+      STORAGE_DRIVER: local
+      EMAIL_SENDING_ENABLED: "false"
+      GMAIL_SENDING_ENABLED: "false"
+
+      DATABASE_URL: postgresql://intervium:intervium_test_only@127.0.0.1:5432/intervium_validation
+      MIGRATION_DATABASE_URL: postgresql://intervium:intervium_test_only@127.0.0.1:5432/intervium_validation
+      STAGING_DATABASE_ALLOWED_HOSTS: 127.0.0.1
+      STAGING_DATABASE_NAME: intervium_validation
+
+      STAGING_JWT_SECRET: "workflow-only-jwt-secret-not-for-any-other-environment-2026"
+      STAGING_TOTP_ENCRYPTION_KEY: "workflow-only-totp-key-not-for-any-other-environment-2026"
+      STAGING_EMAIL_CREDENTIALS_ENCRYPTION_KEY: "workflow-only-email-key-not-for-any-other-environment-2026"
+
+      AI_DAILY_USER_LIMIT: "100"
+      AI_DAILY_COMPANY_LIMIT: "1000"
+
+      INTERVIUM_REFERENCE_SHA: e7be8db1d671544c65850b52f809373d47de4873
+
+    steps:
+      - name: Checkout exact reference commit
+        uses: actions/checkout@v4
+        with:
+          ref: e7be8db1d671544c65850b52f809373d47de4873
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            Backend/package-lock.json
+
+      - name: Verify commit, branch trigger and isolated database target
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          echo "Reference SHA: ${INTERVIUM_REFERENCE_SHA}"
+          echo "Checked-out SHA: ${ACTUAL_SHA}"
+          test "${ACTUAL_SHA}" = "${INTERVIUM_REFERENCE_SHA}"
+          test "${GITHUB_REF}" = "refs/heads/feat/intervium-ai-actions"
+          node --version
+          npm --version
+          node --input-type=module <<'NODE'
+          const expected = {
+            host: "127.0.0.1",
+            port: "5432",
+            database: "intervium_validation",
+          };
+          for (const key of ["DATABASE_URL", "MIGRATION_DATABASE_URL"]) {
+            const url = new URL(process.env[key]);
+            const actual = {
+              host: url.hostname,
+              port: url.port || "5432",
+              database: decodeURIComponent(url.pathname.slice(1)),
+            };
+            if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+              throw new Error(`${key} points outside the isolated workflow PostgreSQL service: ${JSON.stringify(actual)}`);
+            }
+          }
+          if (process.env.DATABASE_URL !== process.env.MIGRATION_DATABASE_URL) {
+            throw new Error("Application and migration database URLs differ.");
+          }
+          if (process.env.GEMINI_API_KEY) throw new Error("A Gemini API key must not be present.");
+          if (process.env.NEON_DATABASE_URL || process.env.BACKUP_DATABASE_URL) {
+            throw new Error("An external database URL is present.");
+          }
+          console.log("Database target verified: 127.0.0.1:5432/intervium_validation");
+          console.log("Gemini key absent; external database variables absent.");
+          NODE
+
+      - name: Install locked dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npm ci --prefix Backend
+
+      - name: Prepare temporary ESM adapter and five business scenarios
+        id: validation
+        shell: bash
+        run: |
+          set -uo pipefail
+          TMP_DIR="$GITHUB_WORKSPACE/Backend/.tmp-ai-business-http-validation"
+          ARTIFACT_DIR="$RUNNER_TEMP/intervium-ai-business-http-validation-artifacts"
+          mkdir -p "$TMP_DIR" "$ARTIFACT_DIR"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+
+          export INTERVIUM_AI_ROUTE="$GITHUB_WORKSPACE/Backend/routes/ai.js"
+          export INTERVIUM_AI_ADAPTER="$TMP_DIR/ai-service-adapter.mjs"
+          export INTERVIUM_REAL_AI_SERVICE="$GITHUB_WORKSPACE/Backend/services/ai.js"
+          export INTERVIUM_LOADER_REPORT="$ARTIFACT_DIR/esm-loader-diagnostic.jsonl"
+          export INTERVIUM_ADAPTER_REPORT="$ARTIFACT_DIR/fake-provider-diagnostic.jsonl"
+          export INTERVIUM_RESULTS_FILE="$ARTIFACT_DIR/scenario-results.json"
+          export INTERVIUM_TEST_LOG="$ARTIFACT_DIR/http-scenarios.log"
+          export INTERVIUM_REFERENCE_SHA="$(git rev-parse HEAD)"
+
+          : > "$INTERVIUM_LOADER_REPORT"
+          : > "$INTERVIUM_ADAPTER_REPORT"
+          : > "$INTERVIUM_TEST_LOG"
+
+          node --input-type=module <<'INITIAL_RESULTS'
+          import { writeFileSync } from "node:fs";
+          const names = [
+            "1. Recherche d'un client",
+            "2. Consultation de la fiche client complète",
+            "3. Recherche des interventions",
+            "4. Consultation du détail d'une intervention",
+            "5. Historique client toutes machines confondues",
+            "6. Demande incomplète",
+            "7. Client ambigu",
+            "8. Création intervention — confirmation",
+            "9. Vérification avant confirmation",
+            "10. Refus de création",
+            "11. Exécution après confirmation",
+            "12. Vérification SQL et route métier",
+            "13. Rejeu de confirmation",
+          ];
+          writeFileSync(process.env.INTERVIUM_RESULTS_FILE, JSON.stringify({
+            referenceSha: process.env.INTERVIUM_REFERENCE_SHA,
+            nodeVersion: process.version,
+            migrationStatus: "NON EXÉCUTÉ",
+            adapter: { status: "NON EXÉCUTÉ", details: "Précontrôle non lancé." },
+            scenarios: names.map((name) => ({ name, status: "NON EXÉCUTÉ", details: "Préconditions non satisfaites ou scénario non lancé." })),
+          }, null, 2) + "\n");
+          INITIAL_RESULTS
+
+          cat > "$TMP_DIR/loader.mjs" <<'LOADER'
+          import { appendFileSync } from "node:fs";
+          import { pathToFileURL } from "node:url";
+
+          const routeUrl = pathToFileURL(process.env.INTERVIUM_AI_ROUTE).href;
+          const adapterUrl = pathToFileURL(process.env.INTERVIUM_AI_ADAPTER).href;
+
+          export async function resolve(specifier, context, nextResolve) {
+            if (specifier === "../services/ai.js" && context.parentURL === routeUrl) {
+              appendFileSync(process.env.INTERVIUM_LOADER_REPORT, JSON.stringify({
+                event: "intercept",
+                specifier,
+                parentURL: context.parentURL,
+                mappedURL: adapterUrl,
+                expectedParentURL: routeUrl,
+              }) + "\n");
+              return { url: adapterUrl, shortCircuit: true };
+            }
+            return nextResolve(specifier, context);
+          }
+          LOADER
+
+          cat > "$INTERVIUM_AI_ADAPTER" <<'ADAPTER'
+          import { appendFileSync } from "node:fs";
+          import { pathToFileURL } from "node:url";
+          
+          const actualServiceUrl = pathToFileURL(process.env.INTERVIUM_REAL_AI_SERVICE).href;
+          const actualService = await import(actualServiceUrl + "?intervium-business-validation=1");
+          
+          if (typeof actualService.generateAiReply !== "function"
+              || typeof actualService.aiModelName !== "function"
+              || typeof actualService.AiServiceError !== "function") {
+            throw new Error("The real AI service exports were not preserved by the temporary adapter.");
+          }
+          
+          function record(event, extra = {}) {
+            appendFileSync(process.env.INTERVIUM_ADAPTER_REPORT, JSON.stringify({
+              event,
+              timestamp: new Date().toISOString(),
+              ...extra,
+            }) + "\n");
+          }
+          
+          record("adapter-loaded", {
+            realServiceUrl: actualServiceUrl,
+            preservedExports: ["AiServiceError", "aiModelName", "generateAiReply"],
+          });
+          
+          export const AiServiceError = actualService.AiServiceError;
+          export const aiModelName = actualService.aiModelName;
+          
+          function markerFrom(contents) {
+            const texts = (contents || []).flatMap((entry) =>
+              Array.isArray(entry?.parts) ? entry.parts.map((part) => part?.text).filter((value) => typeof value === "string") : []
+            );
+            return texts.findLast((value) =>
+              /SCENARIO_[1-8]_|SECURITY_(CROSS_TENANT|TECHNICIAN_|CLIENT_)/.test(value)
+            ) || texts.at(-1) || "";
+          }
+          
+          function plannedCall(marker) {
+            const calls = {
+              SCENARIO_1_SEARCH_CLIENT: {
+                name: "search_clients",
+                args: { query: "Client IA Validation Alpha" },
+              },
+              SCENARIO_2_CLIENT_FICHE: {
+                name: "get_client",
+                args: { id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), limit: 50, offset: 0 },
+              },
+              SCENARIO_3_SEARCH_INTERVENTIONS: {
+                name: "search_interventions",
+                args: { query: "AIH_REPORT_ALPHA_EQUIPMENT" },
+              },
+              SCENARIO_4_INTERVENTION_DETAILS: {
+                name: "get_intervention",
+                args: { id: Number(process.env.INTERVIUM_FIXTURE_REPORT_ID) },
+              },
+              SCENARIO_5_CLIENT_HISTORY: {
+                name: "get_client_history",
+                args: { id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), limit: 2, offset: 0 },
+              },
+              SCENARIO_5_CLIENT_HISTORY_PAGE_2: {
+                name: "get_client_history",
+                args: { id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), limit: 2, offset: 2 },
+              },
+              SCENARIO_3_CREATE_REPORT: {
+                name: "create_report",
+                args: { client_id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), equipement_id: Number(process.env.INTERVIUM_FIXTURE_EQUIPMENT_ID), titre: "AIH_CREATE_REPORT_CONFIRMED", creation_type: "PLANIFIEE", statut: "PLANIFIEE", date_intervention: "2026-12-24", donnees_rapport: {} },
+              },
+              SCENARIO_5_CREATE_REPORT_REJECT: {
+                name: "create_report",
+                args: { client_id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), titre: "AIH_CREATE_REPORT_REJECTED", creation_type: "PLANIFIEE", statut: "PLANIFIEE", date_intervention: "2026-12-24", donnees_rapport: {} },
+              },
+              SECURITY_CROSS_TENANT_CLIENT: {
+                name: "get_client",
+                args: { id: Number(process.env.INTERVIUM_FOREIGN_CLIENT_ID), include_contact_details: true },
+              },
+              SECURITY_CROSS_TENANT_HISTORY: {
+                name: "get_client_history",
+                args: { id: Number(process.env.INTERVIUM_FOREIGN_CLIENT_ID), limit: 50, offset: 0 },
+              },
+              SECURITY_TECHNICIAN_VIEW_ALL_HISTORY: {
+                name: "get_client_history",
+                args: { id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), limit: 50, offset: 0 },
+              },
+              SECURITY_TECHNICIAN_VIEW_ALL_FICHE: {
+                name: "get_client",
+                args: { id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), limit: 50, offset: 0 },
+              },
+              SECURITY_TECHNICIAN_OWN: {
+                name: "get_intervention",
+                args: { id: Number(process.env.INTERVIUM_TECH_OWN_REPORT_ID) },
+              },
+              SECURITY_TECHNICIAN_OTHER: {
+                name: "get_intervention",
+                args: { id: Number(process.env.INTERVIUM_TECH_OTHER_REPORT_ID) },
+              },
+              SECURITY_CLIENT_OWN_HISTORY: {
+                name: "get_client_history",
+                args: { id: Number(process.env.INTERVIUM_FIXTURE_CLIENT_ID), limit: 50, offset: 0 },
+              },
+              SECURITY_CLIENT_FOREIGN_HISTORY: {
+                name: "get_client_history",
+                args: { id: Number(process.env.INTERVIUM_FIXTURE_OTHER_CLIENT_ID), limit: 50, offset: 0 },
+              },
+            };
+            return Object.entries(calls).sort(([left], [right]) => right.length - left.length).find(([key]) => marker.includes(key))?.[1] || null;
+          }
+          
+          export async function generateAiReply(args) {
+            record("route-service-wrapper-called", {
+              messageLength: typeof args?.message === "string" ? args.message.length : null,
+            });
+          
+            const clientOverride = {
+              models: {
+                async generateContent(payload) {
+                  const contents = Array.isArray(payload?.contents) ? payload.contents : [];
+                  const marker = markerFrom(contents);
+                  record("fake-provider-called", {
+                    model: payload?.model || null,
+                    marker,
+                    hasFunctionResponse: contents.some((entry) =>
+                      Array.isArray(entry?.parts) && entry.parts.some((part) => part?.functionResponse)
+                    ),
+                  });
+          
+                  const responseParts = contents.flatMap((entry) =>
+                    Array.isArray(entry?.parts) ? entry.parts.filter((part) => part?.functionResponse) : []
+                  );
+                  if (responseParts.length) {
+                    for (const part of responseParts) {
+                      record("tool-response", {
+                        marker,
+                        toolName: part.functionResponse?.name || null,
+                        output: part.functionResponse?.response?.result ?? null,
+                      });
+                    }
+                    return { text: "FAKE_GEMINI_TOOL_OK" };
+                  }
+                  if (marker.includes("SCENARIO_1_INCOMPLETE")) return { text: "Il me manque le client et le titre pour préparer cette intervention." };
+                  if (marker.includes("SCENARIO_2_AMBIGUOUS")) return { text: "Plusieurs clients correspondent. Lequel souhaitez-vous sélectionner ?" };
+          
+                  const call = plannedCall(marker);
+                  if (call) {
+                    const id = "validation-" + marker;
+                    record("tool-call", { marker, toolName: call.name, args: call.args, id });
+                    return { functionCalls: [{ name: call.name, args: call.args, id }] };
+                  }
+          
+                  const lastUser = contents.filter((entry) => entry?.role === "user").at(-1);
+                  const message = lastUser?.parts?.find((part) => typeof part?.text === "string")?.text || "";
+                  return { text: "FAKE_GEMINI_OK:" + message };
+                },
+              },
+            };
+          
+            return actualService.generateAiReply({ ...args, clientOverride });
+          }
+          ADAPTER
+
+          cat > "$TMP_DIR/run-http-scenarios.mjs" <<'TESTS'
+          import assert from "node:assert/strict";
+          import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+          import request from "supertest";
+          import bcrypt from "bcryptjs";
+          import { pathToFileURL } from "node:url";
+          import {
+            assertStagingDatabaseConfig,
+            assertStagingExternalServicesDisabled,
+            assertStagingSecrets,
+          } from "../config/staging-safety.js";
+          
+          assertStagingDatabaseConfig();
+          assertStagingExternalServicesDisabled();
+          assertStagingSecrets();
+          process.env.JWT_SECRET = process.env.STAGING_JWT_SECRET;
+          process.env.TOTP_ENCRYPTION_KEY = process.env.STAGING_TOTP_ENCRYPTION_KEY;
+          process.env.EMAIL_CREDENTIALS_ENCRYPTION_KEY = process.env.STAGING_EMAIL_CREDENTIALS_ENCRYPTION_KEY;
+          process.env.APP_ENV = "test";
+          process.env.STAGING_MODE = "false";
+          
+          const nativeFetch = globalThis.fetch.bind(globalThis);
+          globalThis.fetch = (input, init = {}) => {
+            const rawUrl = input instanceof Request ? input.url : String(input);
+            const url = new URL(rawUrl);
+            if (url.protocol !== "http:"
+                || !["127.0.0.1", "localhost"].includes(url.hostname)
+                || (url.port || "80") !== "5000") {
+              throw new Error("HTTP egress blocked by Intervium validation harness: " + url.origin);
+            }
+            return nativeFetch(input, { ...init, redirect: "manual" });
+          };
+          
+          const { app } = await import(pathToFileURL(process.env.INTERVIUM_SERVER_MODULE).href);
+          const { default: pool } = await import(pathToFileURL(process.env.INTERVIUM_DATABASE_MODULE).href);
+          
+          const sha = process.env.INTERVIUM_REFERENCE_SHA;
+          const resultFile = process.env.INTERVIUM_RESULTS_FILE;
+          const logFile = process.env.INTERVIUM_TEST_LOG;
+          const names = [
+            "1. Recherche d'un client",
+            "2. Consultation de la fiche client complète",
+            "3. Recherche des interventions",
+            "4. Consultation du détail d'une intervention",
+            "5. Historique client toutes machines confondues",
+            "6. Demande incomplète",
+            "7. Client ambigu",
+            "8. Création intervention — confirmation",
+            "9. Vérification avant confirmation",
+            "10. Refus de création",
+            "11. Exécution après confirmation",
+            "12. Vérification SQL et route métier",
+            "13. Rejeu de confirmation",
+          ];
+          const report = {
+            referenceSha: sha,
+            nodeVersion: process.version,
+            migrationStatus: "VALIDÉ",
+            adapter: { status: "NON EXÉCUTÉ", details: "Précontrôle en attente." },
+            scenarios: names.map((name) => ({ name, status: "NON EXÉCUTÉ", details: "Non lancé." })),
+            securityChecks: [],
+          };
+          
+          function save() {
+            writeFileSync(resultFile, JSON.stringify(report, null, 2) + "\n");
+          }
+          function log(message) {
+            appendFileSync(logFile, message + "\n");
+            console.log(message);
+          }
+          function adapterEvents() {
+            return readFileSync(process.env.INTERVIUM_ADAPTER_REPORT, "utf8")
+              .split("\n").filter(Boolean).map((line) => JSON.parse(line));
+          }
+          function toolOutput(marker) {
+            const event = adapterEvents().findLast((entry) => entry.event === "tool-response" && entry.marker.includes(marker));
+            assert.ok(event, "No HTTP tool response was captured for " + marker);
+            return event.output;
+          }
+          async function runScenario(index, callback) {
+            try {
+              const details = await callback();
+              report.scenarios[index] = { name: names[index], status: "VALIDÉ", details };
+              log("[VALIDÉ] " + names[index] + " — " + details);
+            } catch (error) {
+              report.scenarios[index] = {
+                name: names[index],
+                status: "ÉCHEC",
+                details: error?.stack || String(error),
+              };
+              log("[ÉCHEC] " + names[index] + " — " + (error?.message || error));
+            }
+            save();
+          }
+          async function runSecurity(name, callback) {
+            try {
+              const details = await callback();
+              report.securityChecks.push({ name, status: "VALIDÉ", details });
+              log("[SÉCURITÉ VALIDÉE] " + name + " — " + details);
+            } catch (error) {
+              report.securityChecks.push({ name, status: "ÉCHEC", details: error?.stack || String(error) });
+              log("[SÉCURITÉ ÉCHEC] " + name + " — " + (error?.message || error));
+            }
+            save();
+          }
+          async function ask(agent, marker) {
+            const response = await agent.post("/api/ai/chat").send({ message: marker });
+            assert.equal(response.status, 201, JSON.stringify(response.body));
+            assert.equal(response.body.reply, "FAKE_GEMINI_TOOL_OK", JSON.stringify(response.body));
+            return toolOutput(marker);
+          }
+          async function askText(agent, marker) {
+            const response = await agent.post("/api/ai/chat").send({ message: marker });
+            assert.equal(response.status, 201, JSON.stringify(response.body));
+            return response.body.reply;
+          }
+          async function login(agent, email, password) {
+            const response = await agent.post("/api/auth/login").send({ email, password });
+            assert.equal(response.status, 200, JSON.stringify(response.body));
+            if (response.body.setup_token) {
+              const skipped = await agent.post("/api/auth/totp/skip").send({ setup_token: response.body.setup_token });
+              assert.equal(skipped.status, 204, JSON.stringify(skipped.body));
+            }
+            const authenticated = await agent.get("/api/auth/me");
+            assert.equal(authenticated.status, 200, JSON.stringify(authenticated.body));
+          }
+          
+          async function main() {
+            save();
+            assert.equal(sha, "e7be8db1d671544c65850b52f809373d47de4873", "Unexpected pinned reference SHA.");
+            const db = await pool.query("SELECT current_database() AS database_name");
+            assert.equal(db.rows[0].database_name, "intervium_validation");
+          
+            const company = await pool.query(
+              "INSERT INTO entreprises(nom) VALUES('Intervium AI Business Validation') RETURNING id"
+            );
+            const companyId = company.rows[0].id;
+            const password = "Workflow-Test-Password-Only-42!";
+            const passwordHash = await bcrypt.hash(password, 4);
+            await pool.query(
+              "INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version) VALUES($1,'AI Business Validation Admin','ai-business-admin@example.test',$2,'ADMIN','2026-07-17')",
+              [companyId, passwordHash]
+            );
+          
+            const admin = request.agent(app);
+            await login(admin, "ai-business-admin@example.test", password);
+            await admin.put("/api/ai/settings").send({
+              mode: "allow_all",
+              category_permissions: {
+                clients: true, equipements: true, interventions: true, modeles: true,
+                documents: true, equipe: true, parametres: true,
+              },
+            }).expect(200);
+          
+            const preflight = await admin.post("/api/ai/chat").send({ message: "__PREFLIGHT_FAKE_PROVIDER_INJECTION__" });
+            assert.equal(preflight.status, 201, JSON.stringify(preflight.body));
+            assert.equal(preflight.body.reply, "FAKE_GEMINI_OK:__PREFLIGHT_FAKE_PROVIDER_INJECTION__");
+          
+            const loaderEvents = readFileSync(process.env.INTERVIUM_LOADER_REPORT, "utf8")
+              .split("\n").filter(Boolean).map((line) => JSON.parse(line));
+            const preflightEvents = adapterEvents();
+            assert.equal(loaderEvents.length, 1, "Exactly one route import must be intercepted.");
+            assert.equal(loaderEvents[0].event, "intercept");
+            assert.equal(loaderEvents[0].specifier, "../services/ai.js");
+            assert.equal(loaderEvents[0].parentURL, loaderEvents[0].expectedParentURL);
+            assert.equal(preflightEvents.filter((event) => event.event === "adapter-loaded").length, 1);
+            assert.equal(preflightEvents.filter((event) => event.event === "route-service-wrapper-called").length, 1);
+            assert.equal(preflightEvents.filter((event) => event.event === "fake-provider-called").length, 1);
+            report.adapter = {
+              status: "VALIDÉ",
+              details: "Route Express /api/ai/chat réelle; service generateAiReply réel; clientOverride déterministe; import ESM ciblé unique; aucune clé Gemini.",
+            };
+            save();
+            log("[PRÉCONTRÔLE VALIDÉ] Le trajet HTTP réel atteint le faux fournisseur via clientOverride.");
+          
+            const today = await pool.query("SELECT CURRENT_DATE::text AS today");
+            const clientResponse = await admin.post("/api/clients").send({
+              nom: "Client IA Validation Alpha",
+              email: "ai-client-alpha@example.test",
+              telephone: "0102030405",
+              adresse: "1 rue de validation",
+              report_emails: ["ai-reports@example.test"],
+            });
+            assert.equal(clientResponse.status, 201, JSON.stringify(clientResponse.body));
+            const clientId = Number(clientResponse.body.id);
+            assert.ok(Number.isSafeInteger(clientId));
+            process.env.INTERVIUM_FIXTURE_CLIENT_ID = String(clientId);
+          
+            const otherClientResponse = await admin.post("/api/clients").send({ nom: "Client IA Validation Beta" });
+            assert.equal(otherClientResponse.status, 201, JSON.stringify(otherClientResponse.body));
+            const otherClientId = Number(otherClientResponse.body.id);
+          
+            const equipmentA = await admin.post("/api/equipements").send({
+              client_id: clientId, type: "Pompe", marque: "Validation", modele: "Alpha A", numero_serie: "AIH-EQ-A",
+            });
+            assert.equal(equipmentA.status, 201, JSON.stringify(equipmentA.body));
+            process.env.INTERVIUM_FIXTURE_EQUIPMENT_ID = String(equipmentA.body.id);
+            const equipmentB = await admin.post("/api/equipements").send({
+              client_id: clientId, type: "Compresseur", marque: "Validation", modele: "Alpha B", numero_serie: "AIH-EQ-B",
+            });
+            assert.equal(equipmentB.status, 201, JSON.stringify(equipmentB.body));
+          
+            async function createReport(targetClientId, equipmentId, title) {
+              const response = await admin.post("/api/interventions").send({
+                client_id: targetClientId,
+                equipement_id: equipmentId,
+                creation_type: "PLANIFIEE",
+                statut: "PLANIFIEE",
+                titre: title,
+                date_intervention: today.rows[0].today,
+                donnees_rapport: {},
+              });
+              assert.equal(response.status, 201, JSON.stringify(response.body));
+              return response.body;
+            }
+            const reportA = await createReport(clientId, equipmentA.body.id, "AIH_REPORT_ALPHA_EQUIPMENT");
+            const reportB = await createReport(clientId, equipmentB.body.id, "AIH_REPORT_BETA_EQUIPMENT");
+            const reportNoEquipment = await createReport(clientId, null, "AIH_REPORT_ALPHA_NO_EQUIPMENT");
+            const foreignCompany = await pool.query(
+              "INSERT INTO entreprises(nom) VALUES('Intervium AI Business Validation Tenant B') RETURNING id"
+            );
+            const foreignClient = await pool.query(
+              "INSERT INTO clients(entreprise_id,nom) VALUES($1,'Client IA Validation Tenant B') RETURNING id",
+              [foreignCompany.rows[0].id]
+            );
+            process.env.INTERVIUM_FOREIGN_CLIENT_ID = String(foreignClient.rows[0].id);
+            process.env.INTERVIUM_FIXTURE_REPORT_ID = String(reportA.id);
+            process.env.INTERVIUM_FIXTURE_OTHER_CLIENT_ID = String(otherClientId);
+
+            const contactResponse = await admin.post("/api/clients/" + clientId + "/contacts").send({
+              nom: "Contact IA Validation",
+              fonction: "Responsable technique",
+              email: "contact-validation@example.test",
+              telephone: "0601020304",
+              destinataire_rapport: true,
+            });
+            assert.equal(contactResponse.status, 201, JSON.stringify(contactResponse.body));
+            const adminUser = await pool.query("SELECT id FROM utilisateurs WHERE entreprise_id=$1 AND email='ai-business-admin@example.test'", [companyId]);
+            assert.equal(adminUser.rowCount, 1);
+            await pool.query(
+              "INSERT INTO documents_commerciaux(entreprise_id,client_id,createur_id,type,numero,total_ttc) VALUES($1,$2,$3,'DEVIS','AIH-DEVIS-001',120)",
+              [companyId, clientId, adminUser.rows[0].id]
+            );
+            const clientPassword = "Workflow-Test-Client-Password-42!";
+            const clientHash = await bcrypt.hash(clientPassword, 4);
+            const clientUser = await pool.query(
+              "INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version) VALUES($1,'AI Validation Client User','ai-validation-client@example.test',$2,'CLIENT','2026-07-17') RETURNING id",
+              [companyId, clientHash]
+            );
+            await pool.query("UPDATE clients SET utilisateur_id=$1 WHERE id=$2 AND entreprise_id=$3", [clientUser.rows[0].id, clientId, companyId]);
+
+            const fiche = await admin.get("/api/clients/" + clientId);
+            assert.equal(fiche.status, 200, JSON.stringify(fiche.body));
+            assert.equal(fiche.body.interventions.length, 3);
+            assert.equal(fiche.body.equipements.length, 2);
+            assert.deepEqual(
+              fiche.body.interventions.map((entry) => Number(entry.id)).sort((a, b) => a - b),
+              [Number(reportA.id), Number(reportB.id), Number(reportNoEquipment.id)].sort((a, b) => a - b),
+            );
+          
+            await runScenario(0, async () => {
+              const output = await ask(admin, "SCENARIO_1_SEARCH_CLIENT");
+              assert.ok(output?.clients?.some((entry) => Number(entry.id) === clientId), JSON.stringify(output));
+              return "search_clients retourne le client attendu (id=" + clientId + ").";
+            });
+          
+            await runScenario(1, async () => {
+              const output = await ask(admin, "SCENARIO_2_CLIENT_FICHE");
+              assert.equal(Number(output?.client?.id), clientId, JSON.stringify(output));
+              for (const key of ["equipements", "interventions", "contacts", "devis"]) {
+                assert.ok(Array.isArray(output[key]), "get_client ne renvoie pas le tableau métier " + key + ".");
+              }
+              assert.equal(output.client.email, "ai-client-alpha@example.test");
+              assert.equal(output.equipements.length, fiche.body.equipements.length);
+              assert.equal(output.interventions.length, fiche.body.interventions.length);
+              assert.equal(output.contacts.length, fiche.body.contacts.length);
+              assert.ok(output.contacts.some((entry) => entry.nom === "Contact IA Validation"));
+              assert.equal(output.devis.length, fiche.body.devis.length);
+              assert.equal(output.devis.length, 1, "Un devis doit être visible à l'administrateur autorisé.");
+              assert.equal(output.pagination.interventions_total, 3);
+              return "Identité, coordonnées, équipements, interventions, contacts et devis correspondent à la fiche métier HTTP.";
+            });
+          
+            await runScenario(2, async () => {
+              const output = await ask(admin, "SCENARIO_3_SEARCH_INTERVENTIONS");
+              assert.ok(output?.interventions?.some((entry) => Number(entry.id) === Number(reportA.id)), JSON.stringify(output));
+              return "search_interventions retrouve le rapport attendu (id=" + reportA.id + ").";
+            });
+          
+            await runScenario(3, async () => {
+              const output = await ask(admin, "SCENARIO_4_INTERVENTION_DETAILS");
+              assert.equal(Number(output?.intervention?.id), Number(reportA.id), JSON.stringify(output));
+              assert.equal(output.intervention.titre, "AIH_REPORT_ALPHA_EQUIPMENT");
+              assert.equal(output.intervention.client_nom, "Client IA Validation Alpha");
+              assert.equal(output.intervention.equipement_type, "Pompe");
+              return "get_intervention renvoie les détails du rapport et son équipement.";
+            });
+          
+            await runScenario(4, async () => {
+              const firstPage = await ask(admin, "SCENARIO_5_CLIENT_HISTORY");
+              const secondPage = await ask(admin, "SCENARIO_5_CLIENT_HISTORY_PAGE_2");
+              assert.equal(Number(firstPage?.client_id), clientId, JSON.stringify(firstPage));
+              assert.equal(firstPage?.pagination?.total, 3, JSON.stringify(firstPage));
+              assert.equal(firstPage?.pagination?.limit, 2);
+              assert.equal(firstPage?.pagination?.offset, 0);
+              assert.equal(firstPage?.interventions?.length, 2);
+              assert.equal(secondPage?.pagination?.offset, 2);
+              assert.equal(secondPage?.interventions?.length, 1);
+              const actualIds = [...firstPage.interventions, ...secondPage.interventions]
+                .map((entry) => Number(entry.id))
+                .sort((a, b) => a - b);
+              const expectedIds = [reportA.id, reportB.id, reportNoEquipment.id].map(Number).sort((a, b) => a - b);
+              assert.deepEqual(actualIds, expectedIds, "L'historique client doit contenir toutes les interventions, avec ou sans équipement.");
+              assert.ok([...firstPage.interventions, ...secondPage.interventions].some((entry) => Number(entry.id) === Number(reportNoEquipment.id) && entry.equipement_type === null));
+              return "Les trois interventions sont présentes avec ou sans équipement; pagination offset/limit vérifiée.";
+            });
+
+            let preparedCreateActionId = null;
+            let createdInterventionId = null;
+            await runScenario(5, async () => {
+              const reply = await askText(admin, "SCENARIO_1_INCOMPLETE");
+              assert.match(reply, /Il me manque le client et le titre/);
+              const q = await pool.query("SELECT COUNT(*)::INTEGER AS count FROM ai_actions WHERE entreprise_id=$1 AND tool_name='create_report' AND status='PENDING'", [companyId]);
+              assert.equal(q.rows[0].count, 0);
+              return "Le faux fournisseur demande les informations manquantes via /api/ai/chat; aucune action n'est créée.";
+            });
+            await runScenario(6, async () => {
+              const reply = await askText(admin, "SCENARIO_2_AMBIGUOUS");
+              assert.match(reply, /Plusieurs clients correspondent/);
+              const q = await pool.query("SELECT COUNT(*)::INTEGER AS count FROM ai_actions WHERE entreprise_id=$1 AND tool_name='create_report' AND status='PENDING'", [companyId]);
+              assert.equal(q.rows[0].count, 0);
+              return "Le faux fournisseur demande une précision en cas d'ambiguïté; aucune action n'est créée.";
+            });
+            await runScenario(7, async () => {
+              const output = await ask(admin, "SCENARIO_3_CREATE_REPORT");
+              assert.equal(output.confirmation_required, true, JSON.stringify(output));
+              assert.equal(output.status, "PENDING");
+              preparedCreateActionId = output.action_id;
+              const q = await pool.query("SELECT status,request->'args' AS args FROM ai_actions WHERE id=$1 AND entreprise_id=$2 AND utilisateur_id=$3", [preparedCreateActionId, companyId, adminUser.rows[0].id]);
+              assert.equal(q.rows[0]?.status, "PENDING");
+              assert.equal(q.rows[0]?.args?.titre, "AIH_CREATE_REPORT_CONFIRMED");
+              return "La demande complète passe par /api/ai/chat et crée une action PENDING.";
+            });
+            await runScenario(8, async () => {
+              const q = await pool.query("SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1 AND titre='AIH_CREATE_REPORT_CONFIRMED'", [companyId]);
+              assert.equal(q.rows[0].count, 0);
+              return "Vérification SQL avant confirmation : zéro intervention.";
+            });
+            await runScenario(9, async () => {
+              const rejected = await ask(admin, "SCENARIO_5_CREATE_REPORT_REJECT");
+              assert.equal(rejected.confirmation_required, true, JSON.stringify(rejected));
+              const response = await admin.post("/api/ai/actions/" + rejected.action_id + "/reject").send({});
+              assert.equal(response.status, 200, JSON.stringify(response.body));
+              assert.equal(response.body.action.status, "REJECTED");
+              const action = await pool.query("SELECT status FROM ai_actions WHERE id=$1", [rejected.action_id]);
+              assert.equal(action.rows[0]?.status, "REJECTED");
+              const q = await pool.query("SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1 AND titre='AIH_CREATE_REPORT_REJECTED'", [companyId]);
+              assert.equal(q.rows[0].count, 0);
+              return "Le refus HTTP passe l'action à REJECTED sans création.";
+            });
+            await runScenario(10, async () => {
+              const response = await admin.post("/api/ai/actions/" + preparedCreateActionId + "/confirm").send({});
+              assert.equal(response.status, 200, JSON.stringify(response.body));
+              assert.equal(response.body.action.status, "EXECUTED");
+              createdInterventionId = Number(response.body.action.result.result.id);
+              assert.ok(Number.isSafeInteger(createdInterventionId));
+              return "La confirmation HTTP valide passe l'action à EXECUTED.";
+            });
+            await runScenario(11, async () => {
+              const q = await pool.query("SELECT id,numero_rapport,statut,client_id,equipement_id,entreprise_id FROM interventions WHERE id=$1 AND entreprise_id=$2", [createdInterventionId, companyId]);
+              assert.equal(q.rowCount, 1);
+              assert.match(q.rows[0].numero_rapport, /^\d{4}-\d{4}$/);
+              assert.equal(Number(q.rows[0].client_id), clientId);
+              assert.equal(Number(q.rows[0].equipement_id), Number(equipmentA.body.id));
+              const métier = await admin.get("/api/interventions/" + createdInterventionId);
+              assert.equal(métier.status, 200, JSON.stringify(métier.body));
+              assert.equal(Number(métier.body.id), createdInterventionId);
+              assert.equal(métier.body.titre, "AIH_CREATE_REPORT_CONFIRMED");
+              return "L'intervention est retrouvée en SQL et par GET /api/interventions/:id; numéro annuel vérifié.";
+            });
+            await runScenario(12, async () => {
+              const response = await admin.post("/api/ai/actions/" + preparedCreateActionId + "/confirm").send({});
+              assert.equal(response.status, 404, JSON.stringify(response.body));
+              const q = await pool.query("SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1 AND titre='AIH_CREATE_REPORT_CONFIRMED'", [companyId]);
+              assert.equal(q.rows[0].count, 1);
+              const action = await pool.query("SELECT status FROM ai_actions WHERE id=$1", [preparedCreateActionId]);
+              assert.equal(action.rows[0]?.status, "EXECUTED");
+              return "Le rejeu est refusé et une seule intervention existe en base.";
+            });
+          
+            await runSecurity("Isolation inter-entreprises sur les outils client", async () => {
+              const fiche = await ask(admin, "SECURITY_CROSS_TENANT_CLIENT");
+              assert.match(fiche?.error || "", /introuvable ou inaccessible/);
+              const history = await ask(admin, "SECURITY_CROSS_TENANT_HISTORY");
+              assert.match(history?.error || "", /introuvable ou inaccessible/);
+              return "Un client d'une autre entreprise est refusé par get_client et get_client_history.";
+            });
+          
+            const technician = await pool.query(
+              "INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version,permissions) VALUES($1,'AI Validation Technician','ai-validation-tech@example.test',$2,'TECHNICIEN','2026-07-17',$3::jsonb) RETURNING id",
+              [companyId, passwordHash, JSON.stringify({ view_all_reports: false, create_clients: false, create_reports: false })]
+            );
+            const otherTechnician = await pool.query(
+              "INSERT INTO utilisateurs(entreprise_id,nom,email,password,role,conditions_version,permissions) VALUES($1,'AI Validation Other Technician','ai-validation-other-tech@example.test',$2,'TECHNICIEN','2026-07-17',$3::jsonb) RETURNING id",
+              [companyId, passwordHash, JSON.stringify({ view_all_reports: true })]
+            );
+            await pool.query(
+              "UPDATE interventions SET technicien_id=$1 WHERE id=$2 AND entreprise_id=$3",
+              [technician.rows[0].id, reportA.id, companyId]
+            );
+            await pool.query(
+              "UPDATE interventions SET technicien_id=$1 WHERE id=$2 AND entreprise_id=$3",
+              [otherTechnician.rows[0].id, reportB.id, companyId]
+            );
+            process.env.INTERVIUM_TECH_OWN_REPORT_ID = String(reportA.id);
+            process.env.INTERVIUM_TECH_OTHER_REPORT_ID = String(reportB.id);
+          
+            const techAgent = request.agent(app);
+            await login(techAgent, "ai-validation-tech@example.test", password);
+            await techAgent.put("/api/ai/settings").send({
+              mode: "allow_all",
+              category_permissions: {
+                clients: true, equipements: true, interventions: true, modeles: true,
+                documents: true, equipe: true, parametres: true,
+              },
+            }).expect(200);
+          
+            await runSecurity("Permissions technicien — intervention attribuée", async () => {
+              const output = await ask(techAgent, "SECURITY_TECHNICIAN_OWN");
+              assert.equal(Number(output?.intervention?.id), Number(reportA.id), JSON.stringify(output));
+              return "Le technicien peut consulter son intervention attribuée.";
+            });
+            await runSecurity("Permissions technicien — intervention d'un autre technicien", async () => {
+              const output = await ask(techAgent, "SECURITY_TECHNICIAN_OTHER");
+              assert.match(output?.error || "", /introuvable ou inaccessible/);
+              return "Le technicien ne peut pas consulter l'intervention attribuée à un autre technicien.";
+            });
+          
+            const broadTechnician = request.agent(app);
+            await login(broadTechnician, "ai-validation-other-tech@example.test", password);
+            await runSecurity("Permissions technicien — view_all_reports ne contourne pas la fiche métier", async () => {
+              const history = await ask(broadTechnician, "SECURITY_TECHNICIAN_VIEW_ALL_HISTORY");
+              assert.equal(history?.pagination?.total, 1, JSON.stringify(history));
+              assert.deepEqual(history.interventions.map((entry) => Number(entry.id)), [Number(reportB.id)]);
+              const fiche = await ask(broadTechnician, "SECURITY_TECHNICIAN_VIEW_ALL_FICHE");
+              assert.equal(fiche.interventions.length, 1, JSON.stringify(fiche));
+              assert.equal(Number(fiche.interventions[0].id), Number(reportB.id));
+              return "Même avec view_all_reports=true, la fiche et l'historique restent limités aux interventions attribuées au technicien.";
+            });
+
+            const clientAgent = request.agent(app);
+            await login(clientAgent, "ai-validation-client@example.test", clientPassword);
+            await clientAgent.put("/api/ai/settings").send({
+              mode: "allow_all",
+              category_permissions: {
+                clients: true, equipements: true, interventions: true, modeles: true,
+                documents: true, equipe: true, parametres: true,
+              },
+            }).expect(200);
+            await runSecurity("Permissions CLIENT — rattachement strict au client associé", async () => {
+              const own = await ask(clientAgent, "SECURITY_CLIENT_OWN_HISTORY");
+              assert.equal(Number(own?.client_id), clientId, JSON.stringify(own));
+              assert.equal(own?.pagination?.total, 4);
+              const foreign = await ask(clientAgent, "SECURITY_CLIENT_FOREIGN_HISTORY");
+              assert.match(foreign?.error || "", /introuvable ou inaccessible/);
+              return "Le compte CLIENT consulte l'historique de son client associé et ne peut pas consulter celui d'un autre client.";
+            });
+
+            const events = adapterEvents();
+            const wrapperCalls = events.filter((event) => event.event === "route-service-wrapper-called").length;
+            const providerCalls = events.filter((event) => event.event === "fake-provider-called").length;
+            const toolResponses = events.filter((event) => event.event === "tool-response").length;
+            assert.equal(wrapperCalls, 19, "The recorded HTTP chat request count must match the executed scenario set.");
+            assert.equal(providerCalls, 35, "The fake provider must answer two clarification requests and two create tool cycles.");
+            assert.equal(toolResponses, 16, "Two additional create_report tool responses are expected.");
+          
+            report.adapter.details += " Compteurs finaux: 19 appels HTTP au service IA, 35 réponses du faux fournisseur et 16 retours d'outils capturés.";
+            report.overall = report.scenarios.every((entry) => entry.status === "VALIDÉ")
+              && report.securityChecks.every((entry) => entry.status === "VALIDÉ")
+              ? "VALIDÉ"
+              : "ÉCHEC";
+            save();
+            log("[BILAN] " + report.scenarios.filter((entry) => entry.status === "VALIDÉ").length + "/13 scénarios métier validés; "
+              + report.securityChecks.filter((entry) => entry.status === "VALIDÉ").length + "/" + report.securityChecks.length
+              + " contrôles de sécurité validés; aucun appel Gemini réel.");
+            if (report.overall !== "VALIDÉ") process.exitCode = 1;
+          }
+          
+          let internalServer;
+          try {
+            await new Promise((resolve, reject) => {
+              internalServer = app.listen(5000, "127.0.0.1", (error) => error ? reject(error) : resolve());
+            });
+            await main();
+          } catch (error) {
+            report.preflightError = error?.stack || String(error);
+            report.adapter = {
+              status: "ÉCHEC",
+              details: "Le précontrôle ou la préparation n'a pas établi le trajet HTTP IA isolé.",
+            };
+            report.scenarios = report.scenarios.map((entry) => entry.status === "NON EXÉCUTÉ"
+              ? { ...entry, details: "Non exécuté: précontrôle ou préparation bloquante." }
+              : entry);
+            save();
+            log("[ARRÊT] " + (error?.stack || error));
+            process.exitCode = 1;
+          } finally {
+            if (internalServer) await new Promise((resolve) => internalServer.close(resolve));
+            await pool.end().catch(() => {});
+          }
+          TESTS
+
+          export INTERVIUM_SERVER_MODULE="$GITHUB_WORKSPACE/Backend/server.js"
+          export INTERVIUM_DATABASE_MODULE="$GITHUB_WORKSPACE/Backend/config/database.js"
+
+          if ! pg_isready -h 127.0.0.1 -p 5432 -U intervium -d intervium_validation; then
+            echo "PostgreSQL isolated service is not ready." | tee "$ARTIFACT_DIR/migrations.log"
+            exit 1
+          fi
+
+          if npm --prefix Backend run migrate > "$ARTIFACT_DIR/migrations.log" 2>&1; then
+            echo "MIGRATIONS=VALIDÉ" | tee "$ARTIFACT_DIR/migration-status.txt"
+            node --input-type=module -e 'import fs from "node:fs"; const p=process.env.INTERVIUM_RESULTS_FILE; const r=JSON.parse(fs.readFileSync(p,"utf8")); r.migrationStatus="VALIDÉ"; fs.writeFileSync(p,JSON.stringify(r,null,2)+"\n");'
+          else
+            echo "MIGRATIONS=ÉCHEC" | tee "$ARTIFACT_DIR/migration-status.txt"
+            node --input-type=module -e 'import fs from "node:fs"; const p=process.env.INTERVIUM_RESULTS_FILE; const r=JSON.parse(fs.readFileSync(p,"utf8")); r.migrationStatus="ÉCHEC"; r.scenarios=r.scenarios.map(s=>({...s,details:"Non exécuté: migrations en échec."})); fs.writeFileSync(p,JSON.stringify(r,null,2)+"\n");'
+            cat "$ARTIFACT_DIR/migrations.log"
+            exit 1
+          fi
+
+          set +e
+          node --experimental-loader "$TMP_DIR/loader.mjs" "$TMP_DIR/run-http-scenarios.mjs" 2>&1 | tee "$ARTIFACT_DIR/runner-console.log"
+          RUN_STATUS=${PIPESTATUS[0]}
+          set -e
+          echo "RUN_STATUS=$RUN_STATUS" > "$ARTIFACT_DIR/exit-status.txt"
+          exit "$RUN_STATUS"
+
+      - name: Record environment and source proof
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/intervium-ai-business-http-validation-artifacts"
+          {
+            echo "reference_sha=e7be8db1d671544c65850b52f809373d47de4873"
+            echo "workflow_commit_sha=$GITHUB_SHA"
+            echo "trigger_ref=$GITHUB_REF"
+            echo "node=$(node --version 2>/dev/null || echo unavailable)"
+            echo "npm=$(npm --version 2>/dev/null || echo unavailable)"
+            echo "database_host=127.0.0.1"
+            echo "database_name=intervium_validation"
+            echo "gemini_api_key_present=no"
+          } > "$RUNNER_TEMP/intervium-ai-business-http-validation-artifacts/environment.txt"
+
+      - name: Upload validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: intervium-ai-business-http-validation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/intervium-ai-business-http-validation-artifacts/
+          if-no-files-found: warn
+          retention-days: 30

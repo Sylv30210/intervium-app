@@ -28,3 +28,18 @@ test("refuse tout envoi réel lorsque EMAIL_SENDING_ENABLED est désactivé", as
         else process.env.EMAIL_SENDING_ENABLED = previous;
     }
 });
+
+
+test("refuse toujours l’envoi en staging même si le drapeau est absent ou activé", async () => {
+    const previous = { appEnv: process.env.APP_ENV, enabled: process.env.EMAIL_SENDING_ENABLED };
+    process.env.APP_ENV = "staging";
+    process.env.EMAIL_SENDING_ENABLED = "true";
+    try {
+        await assert.rejects(sendEmail({}), { message: "EMAIL_SENDING_DISABLED" });
+        delete process.env.EMAIL_SENDING_ENABLED;
+        await assert.rejects(sendEmail({}), { message: "EMAIL_SENDING_DISABLED" });
+    } finally {
+        if (previous.appEnv === undefined) delete process.env.APP_ENV; else process.env.APP_ENV = previous.appEnv;
+        if (previous.enabled === undefined) delete process.env.EMAIL_SENDING_ENABLED; else process.env.EMAIL_SENDING_ENABLED = previous.enabled;
+    }
+});

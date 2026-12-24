@@ -753,3 +753,16 @@ html[data-theme="dark"] .badge.off,html.theme-dark .badge.off{background:var(--c
 }
 @media(prefers-reduced-motion:reduce){.wrapped-bar-track span{transition:none}}
 html[data-theme="dark"] .wrapped-panel,html.theme-dark .wrapped-panel,html[data-theme="dark"] .wrapped-metric,html.theme-dark .wrapped-metric{background:var(--color-surface-raised);border-color:var(--color-border)}
+
+
+/* Intervium AI permissions and action history */
+.ai-permissions,.ai-actions{margin:0 0 12px;padding:14px;border:1px solid var(--border);border-radius:14px;background:var(--surface);}
+.ai-permissions>.field{margin:10px 0;}
+.ai-permission-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;margin:12px 0;}
+.ai-permission-grid .setting-check{display:flex;align-items:center;gap:8px;font-size:.9rem;}
+.ai-action-list{display:grid;gap:8px;margin-top:10px;}
+.ai-action-entry{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--border);}
+.ai-action-entry p{margin:4px 0 0;}
+.ai-action-buttons{display:flex;gap:6px;flex-shrink:0;}
+.ai-action-buttons button{padding:7px 10px;}
+@media(max-width:640px){.ai-permission-grid{grid-template-columns:1fr;}.ai-action-entry{align-items:flex-start;flex-direction:column;}.ai-action-buttons{width:100%;}.ai-action-buttons button{flex:1;}}

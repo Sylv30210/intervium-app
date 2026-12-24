@@ -9,6 +9,7 @@ import { clientContactFields, equipmentFields, parseEmailList } from "./clients/
 import { calculateDocumentTotals } from "./documents/totals.js";
 import { companyLogoSourceUrl, photoSourceUrl, reportSignatureSourceUrl, signatureSourceUrl, userSignatureSourceUrl } from "./utils/media.js";
 import { COLLECTION_PAGE_LIMIT, collectionPageUrl } from "./utils/collections.js";
+import { normalizeAiMessages } from "./ai/conversations.mjs";
 
 let currentUser = null;
 let currentEntreprise = null;
@@ -1519,23 +1520,62 @@ async function openInterviumAi({ interventionId = null } = {}) {
     modal("Intervium AI", `<div class="ai-chat"><div class="empty"><span class="spinner"></span> Chargement des conversations…</div></div>`, { trackDirty: false });
     try { aiConversations = (await api("/ai/conversations")).conversations; }
     catch (error) { return document.querySelector(".ai-chat").innerHTML = `<div class="error">${escapeHtml(error.message)}</div>`; }
+    const renderAiText = (text) => escapeHtml(text).replace(/(\/api\/interventions\/\d+\/pdf)/g, '<a href="$1" target="_blank" rel="noopener">Ouvrir le PDF</a>');
     const renderMessages = () => {
         const container = document.getElementById("ai-messages");
         if (!container) return;
         container.innerHTML = aiSessionMessages.length
-            ? aiSessionMessages.map((entry) => `<article class="ai-message ai-message-${entry.role}"><strong>${entry.role === "user" ? "Vous" : "Intervium AI"}</strong><p>${escapeHtml(entry.text)}</p></article>`).join("")
-            : '<p class="muted ai-empty">Posez une question à Intervium AI. Cette première version n’accède à aucune donnée de votre entreprise.</p>';
+            ? aiSessionMessages.map((entry) => `<article class="ai-message ai-message-${entry.role}"><strong>${entry.role === "user" ? "Vous" : "Intervium AI"}</strong><p>${renderAiText(entry.text)}</p></article>`).join("")
+            : '<p class="muted ai-empty">Posez une question ou demandez à Intervium IA d’effectuer une opération dans Intervium.</p>';
         container.scrollTop = container.scrollHeight;
     };
     const contextLabel = interventionId ? `<div class="ai-context">Contexte : intervention #${interventionId}</div>` : "";
     const suggestions = interventionId ? `<div class="ai-suggestions"><button class="secondary" data-ai-prompt="Résume cette intervention">Résumer</button><button class="secondary" data-ai-prompt="Quelles anomalies ont été constatées ?">Analyser</button><button class="secondary" data-ai-prompt="Rédige un compte-rendu professionnel">Compte-rendu</button><button class="secondary" data-ai-prompt="Rédige un email au client">Email client</button></div>` : "";
-    document.querySelector(".ai-chat").outerHTML = `<div class="ai-workspace"><aside class="ai-history"><button class="primary wide" id="ai-new-conversation" type="button">${icon("plus")} Nouvelle conversation</button><div id="ai-conversation-list"></div></aside><div class="ai-chat">${contextLabel}${suggestions}<div id="ai-messages" class="ai-messages" aria-live="polite"></div><form id="ai-chat-form" class="ai-chat-form"><label class="sr-only" for="ai-chat-input">Votre message</label><textarea id="ai-chat-input" name="message" rows="3" maxlength="4000" placeholder="Écrivez votre message…" required></textarea><div class="ai-chat-actions"><span class="muted">Les données sont consultées uniquement selon vos droits.</span><button class="primary" type="submit">${icon("sparkles")} Envoyer</button></div></form></div></div>`;
+    document.querySelector(".ai-chat").outerHTML = `<div class="ai-workspace"><aside class="ai-history"><button class="primary wide" id="ai-new-conversation" type="button">${icon("plus")} Nouvelle conversation</button><div id="ai-conversation-list"></div></aside><div class="ai-chat"><section class="settings-intro ai-permissions"><strong>Autorisations d’Intervium IA</strong><div class="field"><label for="ai-mode">Mode d’autorisation</label><select id="ai-mode"><option value="allow_all">Tout autoriser</option><option value="ask_each">Demander à chaque fois</option><option value="deny_all">Tout refuser</option></select></div><div class="ai-permission-grid" id="ai-permission-grid"></div><button class="secondary" id="ai-save-permissions" type="button">Enregistrer les autorisations</button><p class="muted">Les permissions habituelles du compte restent prioritaires. Les suppressions, les envois et la création de documents commerciaux demandent toujours une confirmation.</p></section><section class="settings-intro ai-actions"><div class="row-between"><strong>Actions de l’IA</strong><button class="secondary" id="ai-refresh-actions" type="button">Actualiser</button></div><div id="ai-action-list" class="ai-action-list"><p class="muted">Chargement…</p></div></section>${contextLabel}${suggestions}<div id="ai-messages" class="ai-messages" aria-live="polite"></div><form id="ai-chat-form" class="ai-chat-form"><label class="sr-only" for="ai-chat-input">Votre message</label><textarea id="ai-chat-input" name="message" rows="3" maxlength="4000" placeholder="Ex. : crée un client nommé Dupont…" required></textarea><div class="ai-chat-actions"><span class="muted">L’IA agit uniquement selon les droits de votre compte.</span><button class="primary" type="submit">${icon("sparkles")} Envoyer</button></div></form></div></div>`;
+    const aiCategoryLabels = { clients:"Clients", equipements:"Machines", interventions:"Rapports et interventions", modeles:"Modèles de rapports", documents:"Documents et e-mails", equipe:"Techniciens", parametres:"Paramètres" };
+    const loadAiSettings = async () => {
+        const data = await api("/ai/settings");
+        const settings = data.settings || {};
+        const mode = document.getElementById("ai-mode");
+        if (mode) mode.value = settings.mode || "ask_each";
+        const grid = document.getElementById("ai-permission-grid");
+        if (grid) grid.innerHTML = Object.entries(aiCategoryLabels).map(([key,label]) => `<label class="setting-check"><input type="checkbox" data-ai-category="${key}" ${settings.category_permissions?.[key] === true ? "checked" : ""}> ${label}</label>`).join("");
+    };
+    const loadAiActions = async () => {
+        const data = await api("/ai/actions");
+        const container = document.getElementById("ai-action-list");
+        if (!container) return;
+        const actions = data.actions || [];
+        container.innerHTML = actions.length ? actions.map((action) => {
+            const summary = action.summary || {};
+            const statusLabels = { PENDING:"En attente", EXECUTING:"En cours", EXECUTED:"Terminée", FAILED:"Échec", REJECTED:"Refusée", EXPIRED:"Expirée" };
+            return `<article class="ai-action-entry"><div><strong>${escapeHtml(summary.title || action.tool_name)}</strong><span class="muted"> · ${escapeHtml(statusLabels[action.status] || action.status)}</span><p class="muted">${escapeHtml(summary.target || action.category)} · ${escapeHtml(new Date(action.created_at).toLocaleString("fr-FR"))}</p>${action.details ? `<details><summary>Détails de l’opération</summary><pre>${escapeHtml(JSON.stringify(action.details, null, 2).slice(0, 2000))}</pre></details>` : ""}${action.error_message ? `<p class="error">${escapeHtml(action.error_message)}</p>` : ""}${action.result ? `<details><summary>Détails du résultat</summary><pre>${escapeHtml(JSON.stringify(action.result, null, 2).slice(0, 1200))}</pre></details>` : ""}</div>${action.status === "PENDING" ? `<div class="ai-action-buttons"><button class="primary" type="button" data-ai-confirm="${action.id}">Confirmer</button><button class="secondary" type="button" data-ai-reject="${action.id}">Refuser</button></div>` : ""}</article>`;
+        }).join("") : '<p class="muted">Aucune action enregistrée.</p>';
+        container.querySelectorAll("[data-ai-confirm]").forEach((button) => button.addEventListener("click", async () => {
+            if (!confirm("Confirmer cette opération ? Elle sera exécutée avec les permissions actuelles de votre compte.")) return;
+            button.disabled = true;
+            try { const result = await api(`/ai/actions/${button.dataset.aiConfirm}/confirm`, { method:"POST", body:"{}" }); toast("Action exécutée."); aiSessionMessages.push({ role:"assistant", text: `Action exécutée : ${JSON.stringify(result.action?.result || {})}` }); renderMessages(); await loadAiActions(); }
+            catch (error) { toast(error.message, true); button.disabled = false; await loadAiActions(); }
+        }));
+        container.querySelectorAll("[data-ai-reject]").forEach((button) => button.addEventListener("click", async () => {
+            try { await api(`/ai/actions/${button.dataset.aiReject}/reject`, { method:"POST", body:"{}" }); toast("Action refusée."); await loadAiActions(); }
+            catch (error) { toast(error.message, true); }
+        }));
+    };
+    document.getElementById("ai-save-permissions").addEventListener("click", async () => {
+        const category_permissions = Object.fromEntries([...document.querySelectorAll("[data-ai-category]")].map((input) => [input.dataset.aiCategory, input.checked]));
+        try { await api("/ai/settings", { method:"PUT", body:JSON.stringify({ mode:document.getElementById("ai-mode").value, category_permissions }) }); toast("Autorisations IA enregistrées."); }
+        catch (error) { toast(error.message, true); }
+    });
+    document.getElementById("ai-refresh-actions").addEventListener("click", () => loadAiActions().catch((error) => toast(error.message,true)));
+    loadAiSettings().catch((error) => toast(error.message,true));
+    loadAiActions().catch((error) => toast(error.message,true));
     const renderConversations = () => {
         const container = document.getElementById("ai-conversation-list");
         if (!container) return;
         container.innerHTML = aiConversations.length ? aiConversations.map((conversation) => `<div class="ai-conversation ${activeAiConversation?.id === conversation.id ? "active" : ""}"><button type="button" data-ai-conversation="${conversation.id}">${escapeHtml(conversation.titre)}</button><button type="button" class="icon-only" data-ai-delete="${conversation.id}" aria-label="Supprimer la conversation" title="Supprimer">${icon("trash")}</button></div>`).join("") : '<p class="muted">Aucune conversation.</p>';
         container.querySelectorAll("[data-ai-conversation]").forEach((button) => button.addEventListener("click", async () => {
-            try { const data = await api(`/ai/conversations/${button.dataset.aiConversation}`); activeAiConversation = data.conversation; aiSessionMessages = data.messages; renderConversations(); renderMessages(); }
+            try { const data = await api(`/ai/conversations/${button.dataset.aiConversation}`); activeAiConversation = data.conversation; aiSessionMessages = normalizeAiMessages(data.messages); renderConversations(); renderMessages(); }
             catch (error) { toast(error.message, true); }
         }));
         container.querySelectorAll("[data-ai-delete]").forEach((button) => button.addEventListener("click", async () => {
@@ -1571,8 +1611,21 @@ async function openInterviumAi({ interventionId = null } = {}) {
                 aiSessionMessages.push({ role: "assistant", text: result.reply });
                 aiConversations = [activeAiConversation, ...aiConversations.filter((entry) => entry.id !== activeAiConversation.id)];
                 renderConversations();
+                await loadAiActions();
             } catch (error) {
-                aiSessionMessages.push({ role: "assistant", text: `Erreur : ${error.message}` });
+                if (error.data?.conversation?.id) {
+                    activeAiConversation = error.data.conversation;
+                    aiConversations = [activeAiConversation, ...aiConversations.filter((entry) => entry.id !== activeAiConversation.id)];
+                    renderConversations();
+                    try {
+                        const stored = await api(`/ai/conversations/${activeAiConversation.id}`);
+                        aiSessionMessages = normalizeAiMessages(stored.messages);
+                    } catch {
+                        aiSessionMessages.push({ role: "assistant", text: `Erreur : ${error.message}` });
+                    }
+                } else {
+                    aiSessionMessages.push({ role: "assistant", text: `Erreur : ${error.message}` });
+                }
             } finally {
                 input.disabled = false;
                 renderMessages();

@@ -5,6 +5,9 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import * as Sentry from "@sentry/node";
+import { assertConnectedStagingDatabase, initializeStagingSafety, isStagingEnvironment } from "./config/staging-safety.js";
+
+initializeStagingSafety();
 
 import auth from "./routes/auth.js";
 import interventions from "./routes/interventions.js";
@@ -38,7 +41,7 @@ const allowedOrigins = (process.env.FRONTEND_ORIGIN ?? "")
     .map((origin) => origin.trim())
     .filter(Boolean);
 
-if (process.env.SENTRY_DSN) {
+if (process.env.SENTRY_DSN && !isStagingEnvironment()) {
     Sentry.init({ dsn: process.env.SENTRY_DSN, environment: process.env.APP_ENV || process.env.NODE_ENV, sendDefaultPii: false });
 }
 
@@ -202,13 +205,14 @@ app.use((error, req, res, _next) => {
     if (error?.message === "Origine non autorisée par CORS.") {
         return res.status(403).json({ error: "Origine non autorisée." });
     }
-    if (process.env.SENTRY_DSN) Sentry.captureException(error, { tags: { request_id: req.requestId } });
+    if (process.env.SENTRY_DSN && !isStagingEnvironment()) Sentry.captureException(error, { tags: { request_id: req.requestId } });
     console.error("Erreur serveur non gérée", { request_id: req.requestId, name: error?.name, code: error?.code });
     return res.status(500).json({ error: "Erreur interne du serveur.", request_id: req.requestId });
 });
 
 export async function startServer() {
     console.log("Vérification des migrations PostgreSQL...");
+    await assertConnectedStagingDatabase(pool, "APP");
     await runMigrations();
     await ensureUploadDirectories();
     const server = app.listen(port, "0.0.0.0", () => console.log(`Intervium écoute sur le port ${port}`));

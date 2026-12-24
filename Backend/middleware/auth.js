@@ -1,3 +1,6 @@
+import { initializeStagingSafety } from "../config/staging-safety.js";
+
+initializeStagingSafety();
 import jwt from "jsonwebtoken";
 import pool from "../config/database.js";
 

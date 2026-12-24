@@ -4,13 +4,17 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { assertConnectedStagingDatabase, assertStagingDatabaseConfig, initializeStagingSafety } from "../config/staging-safety.js";
+
+initializeStagingSafety();
 
 const { Pool } = pg;
 const migrationFilename = fileURLToPath(import.meta.url);
 const migrationsDirectory = path.join(path.dirname(migrationFilename), "migrations");
 const ADVISORY_LOCK_ID = 845_031_572;
 
-function migrationPoolConfig() {
+export function migrationPoolConfig() {
+    assertStagingDatabaseConfig();
     const connectionString =
         process.env.MIGRATION_DATABASE_URL ?? process.env.DATABASE_URL;
 
@@ -52,6 +56,7 @@ export async function runMigrations() {
 
     try {
         client = await migrationPool.connect();
+        await assertConnectedStagingDatabase(client, "MIGRATION");
 
         // Une seule instance Intervium migre la base à la fois.
         await client.query("SELECT pg_advisory_lock($1)", [ADVISORY_LOCK_ID]);
