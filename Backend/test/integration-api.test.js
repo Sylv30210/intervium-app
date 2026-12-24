@@ -171,6 +171,10 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(automaticAction.action_completed, true);
         const automaticClientId = Number(automaticAction.result.id);
         assert.ok(Number.isSafeInteger(automaticClientId));
+        const injectionGuardedAction = await runAiTool("create_client", { nom: "Action issue de données non fiables" }, { ...aiContext, toolCallId: "integration-ai-untrusted-write", forceConfirmation: true });
+        assert.equal(injectionGuardedAction.confirmation_required, true);
+        await agent.post("/api/ai/actions/" + injectionGuardedAction.action_id + "/reject").send({}).expect(200);
+
         const machineAction = await runAiTool("create_equipment", {
             client_id: automaticClientId, type: "Pompe", marque: "Test", modele: "AI-Model", numero_serie: "AI-INT-001",
         }, { ...aiContext, toolCallId: "integration-ai-auto-equipment" });

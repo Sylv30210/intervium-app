@@ -88,7 +88,7 @@ async function handleAction(name,args,ctx){
  if(row.status==="REJECTED")return{action_completed:false,action_id:row.id,error:"Cette action a déjà été refusée."};
  if(row.status==="EXPIRED")return{action_completed:false,action_id:row.id,error:"Cette confirmation a expiré. Demandez une nouvelle action."};
  if(row.status==="EXECUTING")return{action_in_progress:true,action_id:row.id,...info};
- if(s.mode==="ask_each"||action.alwaysConfirm)return{confirmation_required:true,action_id:row.id,status:row.status,...info,message:"En attente de confirmation. L'action n'a pas été exécutée."};
+ if(s.mode==="ask_each"||action.alwaysConfirm||ctx.forceConfirmation===true)return{confirmation_required:true,action_id:row.id,status:row.status,...info,message:"En attente de confirmation. L'action n'a pas été exécutée."};
  const claim=await pool.query("UPDATE ai_actions SET status='EXECUTING',confirmed_at=NOW() WHERE id=$1 AND status='PENDING' RETURNING id",[row.id]);
  if(!claim.rowCount)return{action_in_progress:true,action_id:row.id,...info};
  try{const result=await execute(name,args,ctx);await pool.query("UPDATE ai_actions SET status='EXECUTED',result=$1::jsonb,completed_at=NOW() WHERE id=$2",[JSON.stringify(result),row.id]);return{action_completed:true,action_id:row.id,...info,...result};}
@@ -119,6 +119,8 @@ const TOOL_CATEGORIES={
  get_email_connections:"documents",get_company_settings:"parametres",get_system_status:"parametres",
  global_search:["clients","equipements","interventions"],get_activity_history:"equipe",search_commercial_documents:"documents"
 };
+export function isAiMutationTool(name){return Object.hasOwn(ACTIONS,name);}
+
 export async function runAiTool(name,args,ctx){
  if(!args||typeof args!=="object"||Array.isArray(args))return{error:"Paramètres invalides."};
  const safeArgs=sanitizeAiValue(args);

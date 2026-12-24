@@ -1,5 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
-import { AI_TOOL_DECLARATIONS, runAiTool } from "./ai-tools.js";
+import { AI_TOOL_DECLARATIONS, isAiMutationTool, runAiTool } from "./ai-tools.js";
 import { redactAiSensitiveText } from "./ai-safety.js";
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
@@ -85,10 +85,21 @@ export async function generateAiReply({ message, history = [], user, conversatio
             }
             if (round === MAX_TOOL_ROUNDS) throw new AiServiceError("Intervium AI a atteint la limite de consultations autorisées.", { status: 422, code: "AI_TOOL_LIMIT" });
             contents.push({ role: "model", parts: calls.map((call) => ({ functionCall: { name: call.name, args: call.args || {}, id: call.id } })) });
-            const results = await Promise.all(calls.map(async (call) => ({
-                name: call.name, id: call.id,
-                output: await runAiTool(call.name, call.args || {}, { user, conversationId, baseUrl, origin, toolCallId: call.id || null })
-            })));
+            const batchContainsRead = calls.some((call) => !isAiMutationTool(call.name));
+            const results = await Promise.all(calls.map(async (call) => {
+                const isMutation = isAiMutationTool(call.name);
+                const forceConfirmation = isMutation && (untrustedToolOutputSeen || (calls.length > 1 && batchContainsRead));
+                return {
+                    name: call.name,
+                    id: call.id,
+                    output: await runAiTool(call.name, call.args || {}, {
+                        user, conversationId, baseUrl, origin,
+                        toolCallId: call.id || null,
+                        forceConfirmation,
+                    }),
+                };
+            }));
+            if (batchContainsRead) untrustedToolOutputSeen = true;
             contents.push({ role: "user", parts: results.map((result) => ({ functionResponse: { name: result.name, id: result.id, response: { result: result.output } } })) });
         }
     } catch (error) {
