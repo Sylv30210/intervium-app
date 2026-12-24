@@ -104,7 +104,7 @@ jobs:
           TMP_DIR="$GITHUB_WORKSPACE/Backend/.tmp-ai-pdf-export-validation"
           ARTIFACT_DIR="$RUNNER_TEMP/intervium-ai-pdf-export-artifacts"
           mkdir -p "$TMP_DIR" "$ARTIFACT_DIR"
-          echo "$TMP_DIR" > "$RUNNER_TEMP/intervium-ai-update-tmp-dir"
+          echo "$TMP_DIR" > "$RUNNER_TEMP/intervium-ai-pdf-export-tmp-dir"
           export INTERVIUM_AI_ROUTE="$GITHUB_WORKSPACE/Backend/routes/ai.js"
           export INTERVIUM_AI_ADAPTER="$TMP_DIR/ai-service-adapter.mjs"
           export INTERVIUM_REAL_AI_SERVICE="$GITHUB_WORKSPACE/Backend/services/ai.js"
@@ -214,7 +214,7 @@ jobs:
               const last = contents.filter(item => item?.role === "user").at(-1);
               const message = last?.parts?.find(part => typeof part?.text === "string")?.text || "";
               return { text: "FAKE_GEMINI_OK:" + message };
-            } } } };
+            } } };
             return real.generateAiReply({ ...args, clientOverride });
           }
           ADAPTER
@@ -240,7 +240,7 @@ jobs:
         run: |
           set -euo pipefail
           ARTIFACT_DIR="$RUNNER_TEMP/intervium-ai-pdf-export-artifacts"
-          TMP_DIR="$(cat "$RUNNER_TEMP/intervium-ai-update-tmp-dir")"
+          TMP_DIR="$(cat "$RUNNER_TEMP/intervium-ai-pdf-export-tmp-dir")"
           export INTERVIUM_SERVER_MODULE="$GITHUB_WORKSPACE/Backend/server.js"
           export INTERVIUM_DATABASE_MODULE="$GITHUB_WORKSPACE/Backend/config/database.js"
           export INTERVIUM_AI_ROUTE="$GITHUB_WORKSPACE/Backend/routes/ai.js"
@@ -269,8 +269,8 @@ jobs:
       - name: Cleanup temporary adapter
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/intervium-ai-update-tmp-dir" ]; then
-            rm -rf "$(cat "$RUNNER_TEMP/intervium-ai-update-tmp-dir")"
+          if [ -f "$RUNNER_TEMP/intervium-ai-pdf-export-tmp-dir" ]; then
+            rm -rf "$(cat "$RUNNER_TEMP/intervium-ai-pdf-export-tmp-dir")"
           fi
 
       - name: Upload HTTP and SQL evidence
