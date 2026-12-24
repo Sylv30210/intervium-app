@@ -773,7 +773,10 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(mismatchedEquipmentConfirmation.status, 400);
         const mismatchedEquipmentAction = await pool.query("SELECT status FROM ai_actions WHERE id=$1", [mismatchedEquipmentCreate.action_id]);
         assert.equal(mismatchedEquipmentAction.rows[0].status, "FAILED");
-        const mismatchedEquipmentCreated = await pool.query("SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1 AND titre='Création avec équipement d'un autre client'", [firstCompany.rows[0].id]);
+        const mismatchedEquipmentCreated = await pool.query(
+            "SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1 AND titre=$2",
+            [firstCompany.rows[0].id, "Création avec équipement d'un autre client"]
+        );
         assert.equal(mismatchedEquipmentCreated.rows[0].count, 0);
 
         const clientUser = await pool.query(
