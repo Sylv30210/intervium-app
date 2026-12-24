@@ -301,6 +301,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.equal(historyPageOne.pagination.total, 2);
         assert.equal(historyPageOne.interventions.length, 1);
         assert.equal(historyPageTwo.interventions.length, 1);
+        assert.equal(historyPageTwo.pagination.total, historyPageOne.pagination.total, "The total must remain stable across pages.");
         assert.equal(Number(historyPageOne.interventions[0].id), Number(noEquipmentReport.result.id), "The most recent intervention must appear first.");
         assert.equal(Number(historyPageTwo.interventions[0].id), Number(reportAction.result.id));
         const historyRows = [...historyPageOne.interventions, ...historyPageTwo.interventions];
