@@ -84,7 +84,14 @@ test("caps all transient retries at four provider attempts per message", async (
     });
     await assert.rejects(
         generateAiReply({ message: "test", user, clientOverride }),
-        (error) => error.code === "AI_ATTEMPT_LIMIT" && error.status === 503,
+        (error) => {
+            assert.equal(error.code, "AI_ATTEMPT_LIMIT");
+            assert.equal(error.status, 503);
+            assert.equal(error.providerAttempts.length, 4);
+            assert.deepEqual(error.providerAttempts.map((attempt) => attempt.outcome), ["FAILED", "FAILED", "FAILED", "FAILED"]);
+            assert.ok(error.providerAttempts.every((attempt) => attempt.totalTokens === null));
+            return true;
+        },
     );
     assert.equal(calls, 4);
 });
