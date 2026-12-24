@@ -504,7 +504,11 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         );
         const emailAgent = request.agent(app);
         await pool.query("DELETE FROM rate_limits WHERE limiter_key LIKE 'auth:%' OR limiter_key LIKE 'auth-account:%'");
-        await emailAgent.post("/api/auth/login").send({ email: "ai-email-admin@example.test", password }).expect(200);
+        const emailLogin = await emailAgent.post("/api/auth/login").send({ email: "ai-email-admin@example.test", password }).expect(200);
+        if (emailLogin.body.mfa_setup_required) {
+            await emailAgent.post("/api/auth/totp/skip").send({ setup_token: emailLogin.body.setup_token }).expect(204);
+        }
+        await emailAgent.get("/api/auth/me").expect(200);
         const emailSession = await pool.query(
             "SELECT u.id,u.entreprise_id,u.role,u.nom,u.session_version,s.id AS session_id FROM utilisateurs u JOIN user_sessions s ON s.utilisateur_id=u.id AND s.entreprise_id=u.entreprise_id WHERE u.id=$1 AND s.revoked_at IS NULL AND s.expires_at>NOW() ORDER BY s.expires_at DESC LIMIT 1",
             [emailAdminUser.rows[0].id]
