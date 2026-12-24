@@ -33,30 +33,27 @@ async function getIntervention(a,u){const id=positiveId(a.id);if(!id)return{erro
 async function searchInterventions(a,u){const q=queryText(a.query);if(!q)return{error:"Recherche intervention invalide."};const x=await accessClause(u,{start:3});const r=await pool.query(`SELECT i.id,i.numero_rapport,i.titre,i.statut,i.date_intervention,i.heure,c.nom AS client_nom,e.type AS equipement_type,e.modele AS equipement_modele FROM interventions i JOIN clients c ON c.id=i.client_id AND c.entreprise_id=i.entreprise_id LEFT JOIN equipements e ON e.id=i.equipement_id AND e.entreprise_id=i.entreprise_id WHERE i.entreprise_id=$1 AND (i.titre ILIKE $2 OR i.numero_rapport ILIKE $2 OR c.nom ILIKE $2) ${x.sql} ORDER BY i.date_intervention DESC NULLS LAST,i.id DESC LIMIT ${MAX_RESULTS}`,[u.entreprise_id,`%${q}%`,...x.values]);return{interventions:r.rows};}
 async function searchClients(a,u){const q=queryText(a.query);if(!q)return{error:"Recherche client invalide."};const f=u.role==="CLIENT"?" AND c.utilisateur_id=$3":"";const values=[u.entreprise_id,`%${q}%`];if(u.role==="CLIENT")values.push(u.id);const r=await pool.query(`SELECT c.id,c.nom FROM clients c WHERE c.entreprise_id=$1 AND (c.nom ILIKE $2 OR c.email ILIKE $2) ${f} ORDER BY c.nom LIMIT ${MAX_RESULTS}`,values);return{clients:r.rows};}
 function boundedPagination(a){const requestedLimit=a.limit===undefined?25:Number(a.limit);const requestedOffset=a.offset===undefined?0:Number(a.offset);return{limit:Number.isSafeInteger(requestedLimit)?Math.min(50,Math.max(1,requestedLimit)):25,offset:Number.isSafeInteger(requestedOffset)?Math.max(0,requestedOffset):0};}
-async function getClient(a,u){
+async function getClient(a,ctx){
  const id=positiveId(a.id);if(!id)return{error:"Identifiant client invalide."};
  const {limit,offset}=boundedPagination(a);
- const clientValues=[id,u.entreprise_id];const clientFilter=u.role==="CLIENT"?" AND c.utilisateur_id=$3":"";
- if(u.role==="CLIENT")clientValues.push(u.id);
- const clientResult=await pool.query(`SELECT c.id,c.entreprise_id,c.utilisateur_id,c.nom,c.email,c.report_emails,c.telephone,c.adresse,c.created_at,c.updated_at,u.nom AS utilisateur_nom FROM clients c LEFT JOIN utilisateurs u ON u.id=c.utilisateur_id AND u.entreprise_id=c.entreprise_id WHERE c.id=$1 AND c.entreprise_id=$2 ${clientFilter}`,clientValues);
- if(!clientResult.rowCount)return{error:"Client introuvable ou inaccessible."};
- const interventionValues=[id,u.entreprise_id,limit,offset];
- const technicianFilter=u.role==="TECHNICIEN"?" AND i.technicien_id=$5":"";
- if(u.role==="TECHNICIEN")interventionValues.push(u.id);
- const [equipmentResult,interventionResult,contactResult]=await Promise.all([
-  pool.query(`SELECT e.id,e.client_id,e.type,e.marque,e.modele,e.numero_serie,e.date_installation,e.annee_installation,e.created_at,e.updated_at,last_i.id AS derniere_intervention_id,last_i.titre AS derniere_intervention_titre,last_i.date_intervention AS derniere_intervention_date,last_i.statut AS derniere_intervention_statut FROM equipements e LEFT JOIN LATERAL (SELECT i.id,i.titre,i.date_intervention,i.statut FROM interventions i WHERE i.equipement_id=e.id AND i.client_id=e.client_id AND i.entreprise_id=e.entreprise_id ORDER BY i.date_intervention DESC NULLS LAST,i.id DESC LIMIT 1) last_i ON TRUE WHERE e.client_id=$1 AND e.entreprise_id=$2 ORDER BY e.type ASC NULLS LAST,e.modele ASC NULLS LAST,e.id ASC`,[id,u.entreprise_id]),
-  pool.query(`SELECT i.id,i.titre,i.description,i.compte_rendu,i.statut,i.date_intervention,i.heure,i.created_at,u.nom AS technicien_nom,e.type AS equipement_type,e.modele AS equipement_modele,COUNT(*) OVER()::INTEGER AS total_count FROM interventions i LEFT JOIN utilisateurs u ON u.id=i.technicien_id AND u.entreprise_id=i.entreprise_id LEFT JOIN equipements e ON e.id=i.equipement_id AND e.entreprise_id=i.entreprise_id WHERE i.client_id=$1 AND i.entreprise_id=$2 ${technicianFilter} ORDER BY i.date_intervention DESC NULLS LAST,i.id DESC LIMIT $3 OFFSET $4`,interventionValues),
-  pool.query(`SELECT id,client_id,nom,fonction,email,telephone,destinataire_rapport,created_at,updated_at FROM contacts_clients WHERE client_id=$1 AND entreprise_id=$2 ORDER BY nom ASC,id ASC`,[id,u.entreprise_id])
- ]);
- const current=await settings(u);
- let devis=[];
- if(u.role==="ADMIN"&&current.category_permissions?.documents===true){
-  const docs=await pool.query(`SELECT d.id,d.numero,d.date_emission,d.date_echeance,d.total_ttc,d.devise,d.statut,d.created_at,COUNT(*) OVER()::INTEGER AS total_count FROM documents_commerciaux d WHERE d.client_id=$1 AND d.entreprise_id=$2 AND d.type='DEVIS' ORDER BY d.date_emission DESC,d.id DESC LIMIT $3 OFFSET $4`,[id,u.entreprise_id,limit,offset]);
-  devis=docs.rows;
+ try{
+  const response=await callInterviumApi({user:ctx.user,baseUrl:ctx.baseUrl,origin:ctx.origin,method:"GET",path:`/api/clients/${id}?limit=${limit}&offset=${offset}`});
+  const data=response.data;
+  if(!data?.client)return{error:"Client introuvable ou inaccessible."};
+  const current=await settings(ctx.user);
+  const canReadQuotes=ctx.user.role==="ADMIN"&&current.category_permissions?.documents===true;
+  return {
+   client:compact(data.client),
+   equipements:(data.equipements||[]).map(compact),
+   interventions:(data.interventions||[]).map(compact),
+   contacts:(data.contacts||[]).map(compact),
+   devis:canReadQuotes?(data.devis||[]).map(compact):[],
+   pagination:{...data.pagination,devis_total:canReadQuotes?Number(data.pagination?.devis_total||0):0}
+  };
+ }catch(error){
+  if(error.status===404)return{error:"Client introuvable ou inaccessible."};
+  throw error;
  }
- const interventionTotal=Number(interventionResult.rows[0]?.total_count||0);
- const devisTotal=Number(devis[0]?.total_count||0);
- return {client:compact(clientResult.rows[0]),equipements:equipmentResult.rows.map(compact),devis:devis.map(compact),interventions:interventionResult.rows.map(compact),contacts:contactResult.rows.map(compact),pagination:{limit,offset,devis_total:devisTotal,interventions_total:interventionTotal}};
 }
 async function getClientHistory(a,u){
  const id=positiveId(a.id);if(!id)return{error:"Identifiant client invalide."};
@@ -174,7 +171,7 @@ export async function runAiTool(name,args,ctx){
  if(denied)return{error:`La catégorie « ${denied} » est désactivée dans les permissions IA.`};
  if(action)return handleAction(name,safeArgs,ctx);
  const h={get_intervention:getIntervention,search_interventions:searchInterventions,get_client:getClient,get_client_history:getClientHistory,search_clients:searchClients,get_equipement:getEquipement,search_equipements:searchEquipements,get_equipment_history:getEquipmentHistory,clients_without_recent_interventions:clientsWithoutRecentInterventions,get_upcoming_interventions:upcoming,get_intervention_statistics:statistics,search_report_templates:templates,search_technicians:technicians,get_notifications:getNotifications,get_email_connections:getEmailConnections,get_company_settings:getCompanySettings,get_system_status:getSystemStatus,global_search:globalSearch,get_activity_history:getActivity,search_commercial_documents:searchCommercialDocuments}[name];
- const contextTools=new Set(["get_equipment_history","get_notifications","get_email_connections","get_company_settings","get_system_status","global_search","get_activity_history"]);
+ const contextTools=new Set(["get_client","get_equipment_history","get_notifications","get_email_connections","get_company_settings","get_system_status","global_search","get_activity_history"]);
  return h(safeArgs,contextTools.has(name)?ctx:ctx.user);
 }
 
