@@ -551,6 +551,33 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         }, { ...technicianContext, toolCallId: "integration-ai-tech-create-report" });
         assert.equal(technicianReportCreateDenied.action_completed, false);
         assert.match(technicianReportCreateDenied.error, /pas autorisé à créer des rapports/);
+        await pool.query("UPDATE utilisateurs SET permissions=$1::jsonb WHERE id=$2 AND entreprise_id=$3", [
+            JSON.stringify({ view_all_reports: false, create_reports: true }), technician.rows[0].id, firstCompany.rows[0].id,
+        ]);
+        const authorizedTechnicianReport = await runAiTool("create_report", {
+            client_id: automaticClientId, titre: "Rapport autorisé technicien", creation_type: "PLANIFIEE",
+            statut: "PLANIFIEE", date_intervention: todayDate, donnees_rapport: {},
+        }, { ...technicianContext, toolCallId: "integration-ai-tech-create-report-authorized" });
+        assert.equal(authorizedTechnicianReport.confirmation_required, true);
+        const authorizedTechnicianConfirmation = await technicianAgent.post("/api/ai/actions/" + authorizedTechnicianReport.action_id + "/confirm").send({}).expect(200);
+        const authorizedTechnicianReportId = Number(authorizedTechnicianConfirmation.body.action.result.result.id);
+        const authorizedTechnicianRow = await pool.query("SELECT technicien_id FROM interventions WHERE id=$1 AND entreprise_id=$2", [authorizedTechnicianReportId, firstCompany.rows[0].id]);
+        assert.equal(Number(authorizedTechnicianRow.rows[0].technicien_id), Number(technician.rows[0].id));
+
+        const revokedTechnicianReport = await runAiTool("create_report", {
+            client_id: automaticClientId, titre: "Rapport permission révoquée", creation_type: "PLANIFIEE",
+            statut: "PLANIFIEE", date_intervention: todayDate, donnees_rapport: {},
+        }, { ...technicianContext, toolCallId: "integration-ai-tech-create-report-revoked" });
+        assert.equal(revokedTechnicianReport.confirmation_required, true);
+        await pool.query("UPDATE utilisateurs SET permissions=$1::jsonb WHERE id=$2 AND entreprise_id=$3", [
+            JSON.stringify({ view_all_reports: false, create_reports: false }), technician.rows[0].id, firstCompany.rows[0].id,
+        ]);
+        const revokedConfirmation = await technicianAgent.post("/api/ai/actions/" + revokedTechnicianReport.action_id + "/confirm").send({});
+        assert.equal(revokedConfirmation.status, 403);
+        const revokedAction = await pool.query("SELECT status FROM ai_actions WHERE id=$1", [revokedTechnicianReport.action_id]);
+        assert.equal(revokedAction.rows[0].status, "FAILED");
+        const revokedReportCount = await pool.query("SELECT COUNT(*)::INTEGER AS count FROM interventions WHERE entreprise_id=$1 AND titre='Rapport permission révoquée'", [firstCompany.rows[0].id]);
+        assert.equal(revokedReportCount.rows[0].count, 0);
 
         // Planning and statistics routes always scope technicians to their own reports,
         // independently of view_all_reports. The AI read tools must preserve that rule.
