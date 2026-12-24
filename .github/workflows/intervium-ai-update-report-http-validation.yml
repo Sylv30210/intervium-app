@@ -48,13 +48,13 @@ jobs:
       STAGING_EMAIL_CREDENTIALS_ENCRYPTION_KEY: "workflow-only-email-key-not-for-any-other-environment-2026"
       AI_DAILY_USER_LIMIT: "100"
       AI_DAILY_COMPANY_LIMIT: "1000"
-      INTERVIUM_REFERENCE_SHA: 50d025e7881500885f9c65cdb5ca9d85f70ec4b4
+      INTERVIUM_REFERENCE_SHA: 2f84756b5437f565cf531735e4541d7bc399d320
 
     steps:
       - name: Checkout exact tested application commit
         uses: actions/checkout@v4
         with:
-          ref: 50d025e7881500885f9c65cdb5ca9d85f70ec4b4
+          ref: 2f84756b5437f565cf531735e4541d7bc399d320
           fetch-depth: 1
           persist-credentials: false
 
@@ -228,7 +228,7 @@ jobs:
           npm run check > "$ARTIFACT_DIR/check.log" 2>&1
           npm run release:check > "$ARTIFACT_DIR/release-check.log" 2>&1
           npm test > "$ARTIFACT_DIR/unit-tests.log" 2>&1
-          node --experimental-loader "$TMP_DIR/loader.mjs" Backend/test/ai-update-report-http.validation.mjs 2>&1 | tee "$ARTIFACT_DIR/runner-console.log"
+          node --experimental-loader "$TMP_DIR/loader.mjs" Backend/scripts/ai-update-report-http-validation.mjs 2>&1 | tee "$ARTIFACT_DIR/runner-console.log"
 
       - name: Cleanup temporary adapter
         if: always()
