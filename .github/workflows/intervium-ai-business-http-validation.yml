@@ -54,13 +54,13 @@ jobs:
       AI_DAILY_USER_LIMIT: "100"
       AI_DAILY_COMPANY_LIMIT: "1000"
 
-      INTERVIUM_REFERENCE_SHA: d5828eccf517c6e5934d2d8138bcfbab62518638
+      INTERVIUM_REFERENCE_SHA: 212f0ea1607f0db09fd263cf38a87c4e3e534231
 
     steps:
       - name: Checkout exact reference commit
         uses: actions/checkout@v4
         with:
-          ref: d5828eccf517c6e5934d2d8138bcfbab62518638
+          ref: 212f0ea1607f0db09fd263cf38a87c4e3e534231
           fetch-depth: 1
           persist-credentials: false
 
@@ -479,7 +479,7 @@ jobs:
           
           async function main() {
             save();
-            assert.equal(sha, "d5828eccf517c6e5934d2d8138bcfbab62518638", "Unexpected pinned reference SHA.");
+            assert.equal(sha, "212f0ea1607f0db09fd263cf38a87c4e3e534231", "Unexpected pinned reference SHA.");
             const db = await pool.query("SELECT current_database() AS database_name");
             assert.equal(db.rows[0].database_name, "intervium_validation");
           
@@ -893,7 +893,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/intervium-ai-business-http-validation-artifacts"
           {
-            echo "reference_sha=d5828eccf517c6e5934d2d8138bcfbab62518638"
+            echo "reference_sha=212f0ea1607f0db09fd263cf38a87c4e3e534231"
             echo "workflow_commit_sha=$GITHUB_SHA"
             echo "trigger_ref=$GITHUB_REF"
             echo "node=$(node --version 2>/dev/null || echo unavailable)"
