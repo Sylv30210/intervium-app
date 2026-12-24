@@ -137,8 +137,24 @@ test("returns tool results using Gemini's output envelope and matching function-
     const clientOverride = fakeClient(async (payload) => {
         calls += 1;
         if (calls === 1) {
-            return { functionCalls: [{ name: "search_clients", args: { query: "Dupont" }, id: "call-test-29" }] };
+            return {
+                functionCalls: [{ name: "search_clients", args: { query: "Dupont" }, id: "call-test-29" }],
+                candidates: [{
+                    content: {
+                        role: "model",
+                        parts: [{
+                            functionCall: { name: "search_clients", args: { query: "Dupont" }, id: "call-test-29" },
+                            thoughtSignature: "preserve-this-gemini-signature",
+                        }],
+                    },
+                }],
+            };
         }
+        const replayedCallPart = payload.contents.at(-2)?.parts?.[0];
+        assert.deepEqual(replayedCallPart, {
+            functionCall: { name: "search_clients", args: { query: "Dupont" }, id: "call-test-29" },
+            thoughtSignature: "preserve-this-gemini-signature",
+        });
         const responsePart = payload.contents.at(-1)?.parts?.[0]?.functionResponse;
         assert.deepEqual(responsePart, {
             name: "search_clients",
