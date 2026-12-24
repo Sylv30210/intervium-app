@@ -95,7 +95,15 @@ router.get("/actions", async (req, res) => {
 });
 
 function actionContext(req) {
-    return { user: req.user, baseUrl: `http://127.0.0.1:${Number.parseInt(process.env.PORT || "5000", 10)}` };
+    const localPort = Number(req.socket?.localPort);
+    if (!Number.isSafeInteger(localPort) || localPort < 1 || localPort > 65535) {
+        throw new Error("Impossible de déterminer le port local pour confirmer l'action IA.");
+    }
+    return {
+        user: req.user,
+        baseUrl: `http://127.0.0.1:${localPort}`,
+        origin: req.get("origin") || undefined,
+    };
 }
 router.post("/actions/:id/confirm", async (req, res) => {
     const id = String(req.params.id || "");
