@@ -352,7 +352,7 @@ test("API CRUD et isolation multi-tenant sur PostgreSQL", { skip: process.env.RU
         assert.ok(interventionSearch.interventions.some((entry) => Number(entry.id) === Number(reportAction.result.id)));
         const clientDetails = await runAiTool("get_client", { id: automaticClientId }, aiContext);
         assert.equal(Number(clientDetails.client.id), automaticClientId);
-        assert.equal(clientDetails.client.email, undefined);
+        assert.equal(clientDetails.client.email, "client@example.test");
         const clientContactDetails = await runAiTool("get_client", { id: automaticClientId, include_contact_details: true }, aiContext);
         assert.equal(clientContactDetails.client.email, "client@example.test");
         const clientSearch = await runAiTool("search_clients", { query: "Client IA automatique modifié" }, aiContext);
