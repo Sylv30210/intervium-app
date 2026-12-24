@@ -267,7 +267,7 @@ jobs:
                 args: { id: Number(process.env.INTERVIUM_FIXTURE_OTHER_CLIENT_ID), limit: 50, offset: 0 },
               },
             };
-            return Object.entries(calls).find(([key]) => marker.includes(key))?.[1] || null;
+            return Object.entries(calls).sort(([left], [right]) => right.length - left.length).find(([key]) => marker.includes(key))?.[1] || null;
           }
           
           export async function generateAiReply(args) {
